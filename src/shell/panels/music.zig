@@ -7,6 +7,7 @@ const controls = @import("ui").controls;
 const theme = @import("draw").theme;
 const pics = @import("draw").pics;
 const mpris = @import("services").mpris;
+const format = @import("platform").format;
 const panels = @import("../panels.zig");
 
 const WIDTH: f32 = 292;
@@ -69,8 +70,8 @@ fn paint(p: Pen) void {
         }
 
         var buf: [16]u8 = undefined;
-        _ = p.write(.text, 12, 0, BUTTONS, time(at * length / 1000, &buf), t.muted);
-        p.writeEnd(.text, 12, WIDTH, BUTTONS, time(length / 1000, &buf), t.muted);
+        _ = p.write(.text, 12, 0, BUTTONS, format.songTime(&buf, @intFromFloat(at * length / 1000)), t.muted);
+        p.writeEnd(.text, 12, WIDTH, BUTTONS, format.songTime(&buf, @intFromFloat(length / 1000)), t.muted);
     }
 
     p.writeMidFit(.semibold, 16, mid, NAMES, WIDTH, player.title.text(), t.on);
@@ -81,21 +82,8 @@ fn paint(p: Pen) void {
     controls.iconButton(p, .next, 20, 40, mid + 52, BUTTONS, t.on, controls.next, 0);
 }
 
-/// "3:07" or "1:02:03".
-fn time(seconds: f32, buf: []u8) []const u8 {
-    const s: u32 = @intFromFloat(@max(seconds, 0));
-    if (s >= 3600) return std.fmt.bufPrint(buf, "{d}:{d:0>2}:{d:0>2}", .{ s / 3600, s % 3600 / 60, s % 60 }) catch "";
-    return std.fmt.bufPrint(buf, "{d}:{d:0>2}", .{ s / 60, s % 60 }) catch "";
-}
-
 fn seek(_: usize, to: f32, done: bool) void {
     seeking = if (done) null else to;
     if (done) if (playing()) |player| mpris.seek(player, @intFromFloat(@as(f64, to) * @as(f64, @floatFromInt(player.length_us))));
     panels.draw();
-}
-
-test "times" {
-    var buf: [16]u8 = undefined;
-    try std.testing.expectEqualStrings("3:07", time(187.9, &buf));
-    try std.testing.expectEqualStrings("1:02:03", time(3723, &buf));
 }

@@ -5,6 +5,7 @@ const canvas = @import("draw").canvas;
 const text = @import("draw").text;
 const surface = @import("draw").surface;
 const loop = @import("platform").loop;
+const format = @import("platform").format;
 const mpris = @import("services").mpris;
 const pics = @import("draw").pics;
 const part = @import("part.zig");
@@ -90,15 +91,6 @@ fn untilNext(at: i64, length: i64, playing: bool) i64 {
     return @divFloor(std.time.us_per_s - @mod(at, std.time.us_per_s), std.time.us_per_ms) + 1;
 }
 
-/// 1:04, or 1:02:09 for long ones.
-fn time(buf: []u8, s: i64) []const u8 {
-    const v: u64 = @intCast(s);
-    return (if (v >= 3600)
-        std.fmt.bufPrint(buf, "{d}:{d:0>2}:{d:0>2}", .{ v / 3600, v / 60 % 60, v % 60 })
-    else
-        std.fmt.bufPrint(buf, "{d}:{d:0>2}", .{ v / 60, v % 60 })) catch "";
-}
-
 const song_view: surface.View = .{ .paint = paintSong, .closed = part.never };
 
 fn paintSong(on: *Surface, view_pen: Pen) void {
@@ -133,9 +125,9 @@ fn paintSong(on: *Surface, view_pen: Pen) void {
         const at = player.positionUs();
         const gone = seconds(at);
         var buf: [24]u8 = undefined;
-        _ = pen.write(.medium, 11, left, y, time(&buf, gone), white.alpha(0.75));
+        _ = pen.write(.medium, 11, left, y, format.songTime(&buf, gone), white.alpha(0.75));
         buf[0] = '-';
-        const rest = time(buf[1..], seconds(player.length_us) - @min(gone, seconds(player.length_us)));
+        const rest = format.songTime(buf[1..], seconds(player.length_us) - @min(gone, seconds(player.length_us)));
         pen.writeEnd(.medium, 11, right, y, buf[0 .. rest.len + 1], white.alpha(0.75));
 
         const side: f32 = if (player.length_us >= 3600 * std.time.us_per_s) 54 else 38;
@@ -159,10 +151,6 @@ fn pressed(arg: usize) void {
 }
 
 test "the time counts by the second, and stops with the song" {
-    var buf: [24]u8 = undefined;
-    try std.testing.expectEqualStrings("1:04", time(&buf, 64));
-    try std.testing.expectEqualStrings("1:02:09", time(&buf, 3729));
-
     try std.testing.expectEqual(501, untilNext(1_500_000, 9_000_000, true));
     try std.testing.expectEqual(1001, untilNext(2_000_000, 9_000_000, true));
     try std.testing.expectEqual(loop.NEVER, untilNext(1_500_000, 9_000_000, false));

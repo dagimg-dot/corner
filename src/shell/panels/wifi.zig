@@ -10,6 +10,7 @@ const Spring = @import("draw").spring.Spring;
 const check = @import("services").check;
 const rows = @import("ui").rows;
 const network = @import("services").network;
+const format = @import("platform").format;
 const quick = @import("quick.zig");
 const Network = network.Network;
 const panels = @import("../panels.zig");
@@ -135,7 +136,7 @@ fn paint(p: Pen, w: f32) void {
     if (counting()) {
         var down: [16]u8 = undefined;
         var up: [16]u8 = undefined;
-        const now = if (check.rate) |r| std.fmt.bufPrint(&buf, "{s} down, {s} up", .{ check.speed(&down, r[0]), check.speed(&up, r[1]) }) catch "" else "…";
+        const now = if (check.rate) |r| std.fmt.bufPrint(&buf, "{s} down, {s} up", .{ format.speed(&down, @floatFromInt(r[0])), format.speed(&up, @floatFromInt(r[1])) }) catch "" else "…";
         y = rows.fact(p, y, w, "Right now", now);
     }
     y = rows.heading(p, y, "Networks");

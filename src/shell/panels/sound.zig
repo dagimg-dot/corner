@@ -12,6 +12,7 @@ const Key = @import("platform").keyboard.Key;
 const controls = @import("ui").controls;
 const rows = @import("ui").rows;
 const audio = @import("services").audio;
+const format = @import("platform").format;
 const quick = @import("quick.zig");
 const panels = @import("../panels.zig");
 
@@ -216,7 +217,7 @@ fn level(p: Pen, w: f32, cy: f32, icon: text.Icon, value: f32, muted: bool, mute
     p.cv.fade = fade;
 
     var buf: [8]u8 = undefined;
-    const words = if (muted) "Muted" else std.fmt.bufPrint(&buf, "{d}%", .{@as(u32, @intFromFloat(@round(value * 100)))}) catch "";
+    const words = if (muted) "Muted" else format.percent(&buf, value);
     p.writeEnd(.text, 13, w - PAD, cy, words, t.muted);
 }
 

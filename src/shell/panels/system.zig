@@ -9,6 +9,7 @@ const theme = @import("draw").theme;
 const Spring = @import("draw").spring.Spring;
 const activity = @import("services").activity;
 const machine = @import("services").machine;
+const format = @import("platform").format;
 const panels = @import("../panels.zig");
 
 const WIDTH: f32 = 304;
@@ -234,24 +235,7 @@ fn paintFacts(p: Pen) void {
 
 /// Nothing until it has been measured.
 fn flow(bytes: f32, buf: []u8) []const u8 {
-    return if (activity.known) speed(bytes, buf) else "";
-}
-
-/// Never three digits, so it fits beside its name.
-fn speed(bytes: f32, buf: []u8) []const u8 {
-    const kb = bytes / 1000;
-    return if (kb < 0.05)
-        "0 KB/s"
-    else if (kb < 9.95)
-        std.fmt.bufPrint(buf, "{d:.1} KB/s", .{kb}) catch ""
-    else if (kb < 99.5)
-        std.fmt.bufPrint(buf, "{d:.0} KB/s", .{kb}) catch ""
-    else if (kb < 9_950)
-        std.fmt.bufPrint(buf, "{d:.1} MB/s", .{kb / 1000}) catch ""
-    else if (kb < 99_500)
-        std.fmt.bufPrint(buf, "{d:.0} MB/s", .{kb / 1000}) catch ""
-    else
-        std.fmt.bufPrint(buf, "{d:.1} GB/s", .{kb / 1_000_000}) catch "";
+    return if (activity.known) format.speed(buf, bytes) else "";
 }
 
 fn size(kb: u64, buf: []u8) []const u8 {
@@ -259,19 +243,6 @@ fn size(kb: u64, buf: []u8) []const u8 {
         std.fmt.bufPrint(buf, "{d} MB", .{kb / 1024}) catch ""
     else
         std.fmt.bufPrint(buf, "{d:.1} GB", .{@as(f32, @floatFromInt(kb)) / 1024 / 1024}) catch "";
-}
-
-test "speeds stay short, also where the unit changes" {
-    var buf: [16]u8 = undefined;
-    for ([_]struct { f32, []const u8 }{
-        .{ 0, "0 KB/s" },
-        .{ 2_600, "2.6 KB/s" },
-        .{ 9_960, "10 KB/s" },
-        .{ 99_600, "0.1 MB/s" },
-        .{ 9_960_000, "10 MB/s" },
-        .{ 99_600_000, "0.1 GB/s" },
-        .{ 3_400_000_000, "3.4 GB/s" },
-    }) |case| try std.testing.expectEqualStrings(case[1], speed(case[0], &buf));
 }
 
 test "the busiest second fills the chart, and a quiet network doesn't" {

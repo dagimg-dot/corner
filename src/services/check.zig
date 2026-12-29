@@ -206,15 +206,6 @@ fn counter(name: []const u8) ?u64 {
     return std.fmt.parseInt(u64, std.mem.trimEnd(u8, all, "\n"), 10) catch null;
 }
 
-/// "340 KB/s" or "1.2 MB/s".
-pub fn speed(buf: []u8, bytes: u64) []const u8 {
-    const kb = (bytes +| 500) / 1000;
-    return (if (kb < 1000)
-        std.fmt.bufPrint(buf, "{d} KB/s", .{kb})
-    else
-        std.fmt.bufPrint(buf, "{d:.1} MB/s", .{@as(f64, @floatFromInt(kb)) / 1000})) catch "";
-}
-
 fn whole(ms: f32) u32 {
     return @intFromFloat(@max(@round(ms), 1));
 }
@@ -348,11 +339,4 @@ test "no way out: off, not connected, and a network that leads nowhere" {
     take(&s, "@way wg0 vpn\n@link ../etc wifi 1\n");
     try std.testing.expectEqual(0, s.device_len);
     try std.testing.expectEqualStrings("The VPN does not answer", report(&s, true, true, &words).words);
-}
-
-test "speeds in plain numbers" {
-    var buf: [16]u8 = undefined;
-    try std.testing.expectEqualStrings("0 KB/s", speed(&buf, 12));
-    try std.testing.expectEqualStrings("340 KB/s", speed(&buf, 340_200));
-    try std.testing.expectEqualStrings("1.2 MB/s", speed(&buf, 1_234_000));
 }

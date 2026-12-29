@@ -22,6 +22,7 @@ const upower = @import("services").upower;
 const night = @import("services").night;
 const menu = @import("../power.zig");
 const messages = @import("services").messages;
+const format = @import("platform").format;
 const bar = @import("../bar.zig");
 const panels = @import("../panels.zig");
 
@@ -480,7 +481,7 @@ fn level(p: Pen, value: f32, move: *const fn (usize, f32, bool) void) void {
     var buf: [8]u8 = undefined;
     const right = INNER - EDGE - 24;
     controls.slider(p, TEXT, LEVEL / 2, right - 40 - TEXT, value, move, 0);
-    p.writeEnd(.text, 13, right, LEVEL / 2, std.fmt.bufPrint(&buf, "{d}%", .{@as(u32, @intFromFloat(@round(value * 100)))}) catch "", theme.now().muted);
+    p.writeEnd(.text, 13, right, LEVEL / 2, format.percent(&buf, value), theme.now().muted);
 }
 
 // ---- clicks ----
