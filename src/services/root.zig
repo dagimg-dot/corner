@@ -3,6 +3,7 @@ pub const backlight = @import("backlight.zig");
 pub const clock = @import("clock.zig");
 pub const dates = @import("dates.zig");
 pub const machine = @import("machine.zig");
+pub const niri = @import("niri.zig");
 
 test {
     @import("std").testing.refAllDecls(@This());
