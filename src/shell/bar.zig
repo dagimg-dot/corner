@@ -59,6 +59,8 @@ const BATTERY_CHARGING: f32 = 37;
 /// An icon with its level.
 const METER: f32 = ICON + 4 + 4;
 const METER_GAP: f32 = 10;
+/// Pieces that make one button stand this much closer.
+const SNUG: f32 = 4;
 
 const WS: f32 = 20;
 const WS_ON: f32 = 30;
@@ -97,12 +99,13 @@ fn barOn(o: *globals.Output) ?*Bar {
     return null;
 }
 
-/// The middle of the piece that opens `kind`, on the bar of this output.
+/// The middle of the button that opens `kind`, on the bar of this output.
 pub fn middleOf(kind: panels.Kind, o: *globals.Output) ?f32 {
     const b = barOn(o) orelse return null;
-    return switch (kind) {
+    const at = switch (kind) {
         inline else => |k| b.on.middleOf(opener(k)),
     };
+    return b.buttonMiddle(at orelse return null);
 }
 
 /// How wide an output is, in points. Null while it has no bar.
@@ -136,6 +139,9 @@ const Bar = struct {
     ws_w: [MAX_WS]Spring = @splat(.at(WS)),
     /// Scroll distance not yet turned into volume steps.
     scrolled: f32 = 0,
+    /// Where each button for the quick panel starts and ends.
+    buttons: [4][2]f32 = undefined,
+    button_count: usize = 0,
 
     const view: surface.View = .{ .paint = paint, .step = step, .scroll = scroll, .closed = closed };
 
@@ -191,6 +197,15 @@ const Bar = struct {
 
     /// Makes `x`..`x + w` react to the pointer, lit up while it's there.
     fn item(self: *Bar, p: Pen, x: f32, w: f32, hit: surface.Hit) void {
+        if (self.react(p, x, w, hit)) light(p, x, w);
+    }
+
+    fn light(p: Pen, x: f32, w: f32) void {
+        p.box(.{ .x = x, .y = MID - ITEM_H / 2, .w = w, .h = ITEM_H }, RADIUS, theme.now().hover);
+    }
+
+    /// Returns whether the pointer is there.
+    fn react(self: *Bar, p: Pen, x: f32, w: f32, hit: surface.Hit) bool {
         const all: f32 = @floatFromInt(self.on.w);
         // The corners of the screen belong to the first and last piece.
         const from = if (x <= EDGE) 0 else x;
@@ -198,9 +213,13 @@ const Bar = struct {
 
         var h = hit;
         if (h.arg == 0) h.arg = @intFromPtr(self);
-        if (p.hit(.{ .x = from, .y = 0, .w = to - from, .h = SURFACE_H }, h)) {
-            p.box(.{ .x = x, .y = MID - ITEM_H / 2, .w = w, .h = ITEM_H }, RADIUS, theme.now().hover);
-        }
+        return p.hit(.{ .x = from, .y = 0, .w = to - from, .h = SURFACE_H }, h);
+    }
+
+    /// The middle of the button for the quick panel that `x` is on, else `x`.
+    fn buttonMiddle(self: *const Bar, x: f32) f32 {
+        for (self.buttons[0..self.button_count]) |b| if (x >= b[0] and x < b[1]) return (b[0] + b[1]) / 2;
+        return x;
     }
 
     fn paint(s: *Surface, p: Pen) void {
@@ -212,6 +231,7 @@ const Bar = struct {
         const center = self.measure(p, config.now.center, SIDE_GAP);
         const right = self.measure(p, config.now.right, 0);
 
+        self.button_count = 0;
         self.paintSide(p, &left, EDGE);
         self.paintSide(p, &right, all - EDGE - right.total);
         // In the middle, unless a long side needs the room.
@@ -229,19 +249,54 @@ const Bar = struct {
 
     fn measure(self: *Bar, p: Pen, pieces: []const Piece, gap: f32) Side {
         var side: Side = .{ .pieces = pieces, .gap = gap };
+        var last: ?Piece = null;
         for (pieces, 0..) |piece, i| {
             side.w[i] = self.widthOf(p, piece);
-            if (side.w[i] > 0) side.total += side.w[i] + if (side.total > 0) gap else 0;
+            if (side.w[i] == 0) continue;
+            side.total += side.w[i] + if (last) |l| gapBetween(l, piece, gap) else 0;
+            last = piece;
         }
         return side;
     }
 
+    fn gapBetween(a: Piece, b: Piece, gap: f32) f32 {
+        return if (opensQuick(a) and opensQuick(b)) gap - SNUG else gap;
+    }
+
     fn paintSide(self: *Bar, p: Pen, side: *const Side, from: f32) void {
         var x = from;
+        var last: ?Piece = null;
         for (side.pieces, 0..) |piece, i| if (side.w[i] > 0) {
+            if (last) |l| x += gapBetween(l, piece, side.gap);
+            if (opensQuick(piece) and (last == null or !opensQuick(last.?))) self.paintButton(p, side, i, x);
             self.paintPiece(p, piece, x, side.w[i]);
-            x += side.w[i] + side.gap;
+            x += side.w[i];
+            last = piece;
         };
+    }
+
+    /// The one button under the pieces that open the quick panel: those from
+    /// `first` on that stand together. A right click still knows which is which.
+    fn paintButton(self: *Bar, p: Pen, side: *const Side, first: usize, from: f32) void {
+        var x = from;
+        var end = from;
+        var over = false;
+        for (side.pieces[first..], side.w[first..side.pieces.len]) |piece, w| {
+            if (w == 0) continue;
+            if (!opensQuick(piece)) break;
+            const right = switch (piece) {
+                .bluetooth => opener(.bluetooth),
+                .wifi => opener(.wifi),
+                .sound => opener(.sound),
+                else => opener(.battery),
+            };
+            if (self.react(p, x, w, .{ .click = opener(.quick), .right = right })) over = true;
+            end = x + w;
+            x = end + side.gap - SNUG;
+        }
+        if (over) light(p, from, end - from);
+        self.buttons[self.button_count] = .{ from, end };
+        self.button_count += 1;
     }
 
     fn widthOf(self: *Bar, p: Pen, piece: Piece) f32 {
@@ -290,25 +345,19 @@ const Bar = struct {
                 paintMeters(p, x + PAD);
             },
             .bluetooth => {
-                self.item(p, x, w, .{ .click = opener(.bluetooth), .right = opener(.quick) });
                 p.icon(.bluetooth, ICON, middle, MID, if (bluetooth.connected()) t.primary else t.on);
             },
             .wifi => {
-                self.item(p, x, w, .{ .click = opener(.wifi), .right = opener(.quick) });
                 const signal = network.signal orelse 0;
                 const icon: Icon = if (network.signal == null) .wifi_off else if (signal < 0.35) .wifi_1 else if (signal < 0.65) .wifi_2 else .wifi;
                 p.icon(icon, ICON, middle, MID, if (network.signal == null) t.muted else t.on);
             },
             .sound => {
-                self.item(p, x, w, .{ .click = opener(.sound), .right = opener(.quick) });
                 const sound = volume.state;
                 const icon: Icon = if (sound.muted) .volume_off else if (sound.level < 0.01) .volume_none else if (sound.level < 0.5) .volume_low else .volume;
                 p.icon(icon, ICON, middle, MID, if (sound.muted) t.muted else t.on);
             },
-            .battery => {
-                self.item(p, x, w, .{ .click = opener(.quick) });
-                paintBattery(p, x + PAD);
-            },
+            .battery => paintBattery(p, x + PAD),
             .messages => {
                 self.item(p, x, w, .{ .click = opener(.notes), .right = toggleQuiet });
                 p.icon(if (messages.quiet) .bell_off else .bell, ICON, middle, MID, t.on);
@@ -351,7 +400,7 @@ const Bar = struct {
     fn scroll(s: *Surface, amount: f32) void {
         const self = of(s);
         const hovered = s.hovered orelse return;
-        if (hovered.click != opener(.sound)) return;
+        if (hovered.right != opener(.sound)) return;
 
         self.scrolled += amount;
         while (@abs(self.scrolled) >= SCROLL_STEP) {
@@ -361,6 +410,14 @@ const Bar = struct {
         }
     }
 };
+
+/// The pieces that open the quick panel.
+fn opensQuick(piece: Piece) bool {
+    return switch (piece) {
+        .bluetooth, .wifi, .sound, .battery => true,
+        else => false,
+    };
+}
 
 // ---- what the pieces say ----
 
@@ -445,7 +502,8 @@ fn opener(comptime kind: panels.Kind) *const fn (usize) void {
     return struct {
         fn f(arg: usize) void {
             const b: *Bar = @ptrFromInt(arg);
-            panels.toggle(kind, b.on.output, b.on.middleUnder());
+            const under = if (b.on.middleUnder()) |x| b.buttonMiddle(x) else null;
+            panels.toggle(kind, b.on.output, under);
         }
     }.f;
 }

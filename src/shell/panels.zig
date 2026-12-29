@@ -136,7 +136,8 @@ pub fn start() !void {
 /// middle of the piece that was clicked, null for a keyboard shortcut.
 pub fn toggle(kind: Kind, output: *globals.Output, under: ?f32) void {
     // One that is fading out was open a moment ago: the click itself closed it.
-    if (now) |*n| if (n.kind == kind and surfaces[front].output == output) return close();
+    // The quick panel's button also closes it with a card open.
+    if (now) |*n| if ((n.kind == kind or (kind == .quick and isQuick(n.kind))) and surfaces[front].output == output) return close();
     open(kind, output, under);
 }
 
