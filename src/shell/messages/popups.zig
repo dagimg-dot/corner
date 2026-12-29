@@ -168,7 +168,8 @@ fn show(m: *Message, before: ?*Message, o: *globals.Output) !void {
 
     var card: Card = .{ .m = m, .left = time, .life = time };
     card.shift.x = COME;
-    shown.insert(gpa, 0, card) catch |err| {
+    const at = placeOf(m);
+    shown.insert(gpa, at, card) catch |err| {
         messages.drop(m);
         return err;
     };
@@ -181,17 +182,39 @@ fn show(m: *Message, before: ?*Message, o: *globals.Output) !void {
         n += 1;
         if (n > ON_SCREEN) c.leaving = 0;
     }
-    stayTogether(&shown.items[0]);
+
+    // Its icon took so long that there is no room left for it.
+    if (shown.items[at].leaving != null) {
+        _ = shown.orderedRemove(at);
+        messages.drop(m);
+    } else stayTogether(&shown.items[at]);
     place();
 }
 
-/// A stack goes all at once, when its newest does: else its count would run down
-/// before anyone had seen them.
-fn stayTogether(newest: *const Card) void {
-    if (!stacks(newest)) return;
-    for (shown.items) |*o| if (o.leaving == null and cards.together(newest.m, o.m)) {
-        o.left = newest.left;
-        o.life = newest.life;
+/// Below every newer one: a message whose icon took longer comes after them.
+fn placeOf(m: *const Message) usize {
+    for (shown.items, 0..) |*c, i| {
+        if (c.leaving == null and !newer(c.m, m)) return i;
+    }
+    return shown.items.len;
+}
+
+/// Whether `a` came after `b`.
+fn newer(a: *const Message, b: *const Message) bool {
+    for (messages.list.items) |m| {
+        if (m == b) return false;
+        if (m == a) return true;
+    }
+    return false;
+}
+
+/// A stack goes all at once, as long after the last one came as that one stays:
+/// else its count would run down before anyone had seen them.
+fn stayTogether(last: *const Card) void {
+    if (!stacks(last)) return;
+    for (shown.items) |*o| if (o.leaving == null and cards.together(last.m, o.m)) {
+        o.left = last.left;
+        o.life = last.life;
     };
 }
 
@@ -442,7 +465,23 @@ test "a card's time stands still before it shows and while it's read" {
     try std.testing.expectEqual(50, w.lap(19050, true));
 }
 
-test "a stack of pop-ups goes when its newest does" {
+test "a message whose icon took longer comes below the newer ones" {
+    var m: [4]Message = undefined;
+    for (&m, 0..) |*each, i| each.* = .{ .arena = undefined, .id = @intCast(i) };
+    defer messages.list.clearAndFree(gpa);
+    defer shown.clearAndFree(gpa);
+    try messages.list.appendSlice(gpa, &.{ &m[3], &m[2], &m[1], &m[0] }); // newest first
+
+    try std.testing.expectEqual(0, placeOf(&m[0]));
+    for ([_]usize{ 3, 1 }) |i| try shown.append(gpa, .{ .m = &m[i], .left = 0, .life = 0 });
+    try std.testing.expectEqual(1, placeOf(&m[2])); // between the two
+    try std.testing.expectEqual(2, placeOf(&m[0])); // below both
+
+    shown.items[0].leaving = 0;
+    try std.testing.expectEqual(1, placeOf(&m[2])); // one on its way out doesn't count
+}
+
+test "a stack of pop-ups goes when the last to come does" {
     var m: [5]Message = undefined;
     for (&m, 0..) |*each, i| each.* = .{ .arena = undefined, .id = @intCast(i), .app = if (i < 4) "Chat" else "Mail" };
     defer shown.clearAndFree(gpa);
