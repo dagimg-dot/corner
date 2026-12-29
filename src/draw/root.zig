@@ -6,6 +6,8 @@ pub const pixels = @import("pixels.zig");
 pub const spring = @import("spring.zig");
 pub const surface = @import("surface.zig");
 pub const text = @import("text.zig");
+pub const theme = @import("theme.zig");
+pub const tint = @import("tint.zig");
 
 test {
     @import("std").testing.refAllDecls(@This());
