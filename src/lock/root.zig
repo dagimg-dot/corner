@@ -13,6 +13,7 @@ const loop = @import("platform").loop;
 const input = @import("draw").input;
 const keyboard = @import("platform").keyboard;
 const canvas = @import("draw").canvas;
+const custom = @import("draw").custom;
 const text = @import("draw").text;
 const pics = @import("draw").pics;
 const surface = @import("draw").surface;
@@ -284,6 +285,7 @@ pub fn main(what: ?[]const u8) !void {
 
     globals.other = onGlobal;
     input.start();
+    custom.apply();
     try globals.connect();
     if (part.subcompositor == null) return error.NoSubsurfaces;
 

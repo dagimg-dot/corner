@@ -2,6 +2,7 @@
 //! strengths of one colour: the main shape bright, what belongs to it faint.
 const std = @import("std");
 const canvas = @import("canvas.zig");
+const Style = @import("platform").config.Icons;
 
 const GRID: f32 = 24;
 
@@ -9,6 +10,8 @@ const GRID: f32 = 24;
 const BODY: f32 = 0.75;
 const LINE: f32 = 0.875;
 const SLASH_GAP: f32 = 2.5;
+/// Half a line's width in the outline style, so both styles are as large.
+const THIN: f32 = BODY;
 
 /// Before `Canvas.mask` lifts them: 0.42 and 0.3 on screen.
 const FAINT: f32 = 0.34;
@@ -22,8 +25,9 @@ const Look = enum {
     faint_shape,
     line,
     faint_line,
-    /// What isn't there right now, such as a Wi-Fi bar.
+    /// What isn't there right now, such as a sound wave.
     missing_line,
+    missing_shape,
     cut_shape,
     cut_line,
     /// A line over everything else, with a gap around it.
@@ -116,7 +120,9 @@ const drawings: std.enums.EnumArray(Icon, []const Part) = .init(.{
         .{ .line, .{ .path = "M7 7.5L17 16.5L12 21V3L17 7.5L7 16.5" } },
     },
     .bolt = &.{
-        .{ .body, .{ .path = "M13.9 3L6.6 12.6H11L10 21L17.4 11.4H13Z" } },
+        // Solid in both styles: it's tiny.
+        .{ .shape, .{ .path = "M13.9 3L6.6 12.6H11L10 21L17.4 11.4H13Z" } },
+        .{ .line, .{ .path = "M13.9 3L6.6 12.6H11L10 21L17.4 11.4H13Z" } },
     },
     .check = &.{
         .{ .line, .{ .path = "M4.75 12.75L9.5 17.5L19.25 7" } },
@@ -278,19 +284,19 @@ const drawings: std.enums.EnumArray(Icon, []const Part) = .init(.{
         .{ .shape, .{ .path = "M11.29 18.59L2.78 10.08A1.3 1.3 0 0 1 2.88 8.16A14.4 14.4 0 0 1 21.12 8.16A1.3 1.3 0 0 1 21.22 10.08L12.71 18.59A1.0 1.0 0 0 1 11.29 18.59Z" } },
     },
     .wifi_0 = &.{
-        .{ .faint_shape, .{ .path = "M11.29 18.59L2.78 10.08A1.3 1.3 0 0 1 2.88 8.16A14.4 14.4 0 0 1 21.12 8.16A1.3 1.3 0 0 1 21.22 10.08L12.71 18.59A1.0 1.0 0 0 1 11.29 18.59Z" } },
+        .{ .missing_shape, .{ .path = "M11.29 18.59L2.78 10.08A1.3 1.3 0 0 1 2.88 8.16A14.4 14.4 0 0 1 21.12 8.16A1.3 1.3 0 0 1 21.22 10.08L12.71 18.59A1.0 1.0 0 0 1 11.29 18.59Z" } },
         .{ .shape, .{ .path = "M11.29 18.59L9.55 16.85A1.3 1.3 0 0 1 9.93 14.75A5 5 0 0 1 14.07 14.75A1.3 1.3 0 0 1 14.45 16.85L12.71 18.59A1.0 1.0 0 0 1 11.29 18.59Z" } },
     },
     .wifi_1 = &.{
-        .{ .faint_shape, .{ .path = "M11.29 18.59L2.78 10.08A1.3 1.3 0 0 1 2.88 8.16A14.4 14.4 0 0 1 21.12 8.16A1.3 1.3 0 0 1 21.22 10.08L12.71 18.59A1.0 1.0 0 0 1 11.29 18.59Z" } },
+        .{ .missing_shape, .{ .path = "M11.29 18.59L2.78 10.08A1.3 1.3 0 0 1 2.88 8.16A14.4 14.4 0 0 1 21.12 8.16A1.3 1.3 0 0 1 21.22 10.08L12.71 18.59A1.0 1.0 0 0 1 11.29 18.59Z" } },
         .{ .shape, .{ .path = "M11.29 18.59L7.21 14.51A1.3 1.3 0 0 1 7.40 12.51A8.2 8.2 0 0 1 16.60 12.51A1.3 1.3 0 0 1 16.79 14.51L12.71 18.59A1.0 1.0 0 0 1 11.29 18.59Z" } },
     },
     .wifi_2 = &.{
-        .{ .faint_shape, .{ .path = "M11.29 18.59L2.78 10.08A1.3 1.3 0 0 1 2.88 8.16A14.4 14.4 0 0 1 21.12 8.16A1.3 1.3 0 0 1 21.22 10.08L12.71 18.59A1.0 1.0 0 0 1 11.29 18.59Z" } },
+        .{ .missing_shape, .{ .path = "M11.29 18.59L2.78 10.08A1.3 1.3 0 0 1 2.88 8.16A14.4 14.4 0 0 1 21.12 8.16A1.3 1.3 0 0 1 21.22 10.08L12.71 18.59A1.0 1.0 0 0 1 11.29 18.59Z" } },
         .{ .shape, .{ .path = "M11.29 18.59L4.99 12.29A1.3 1.3 0 0 1 5.12 10.34A11.3 11.3 0 0 1 18.88 10.34A1.3 1.3 0 0 1 19.01 12.29L12.71 18.59A1.0 1.0 0 0 1 11.29 18.59Z" } },
     },
     .wifi_off = &.{
-        .{ .faint_shape, .{ .path = "M11.29 18.59L2.78 10.08A1.3 1.3 0 0 1 2.88 8.16A14.4 14.4 0 0 1 21.12 8.16A1.3 1.3 0 0 1 21.22 10.08L12.71 18.59A1.0 1.0 0 0 1 11.29 18.59Z" } },
+        .{ .missing_shape, .{ .path = "M11.29 18.59L2.78 10.08A1.3 1.3 0 0 1 2.88 8.16A14.4 14.4 0 0 1 21.12 8.16A1.3 1.3 0 0 1 21.22 10.08L12.71 18.59A1.0 1.0 0 0 1 11.29 18.59Z" } },
         .{ .slash, .{ .path = "M3.75 3.75L20.25 20.25" } },
     },
     .x = &.{
@@ -421,21 +427,33 @@ fn distance(segments: []const Segment, x: f32, y: f32) f32 {
 
 const Pixel = struct { bright: f32 = 0, faint: f32 = 0, cut: f32 = 0, over: f32 = 0 };
 
+/// How a part is drawn in the outline style; null for one only the two tones need.
+fn outlined(look: Look) ?Look {
+    return switch (look) {
+        .body, .faint_body, .faint_line, .cut_line => .line,
+        .cut_shape => .shape,
+        .faint_shape => null,
+        .shape, .line, .missing_line, .missing_shape, .slash => look,
+    };
+}
+
 /// The side of the picture `draw` makes.
 pub fn side(px: f32) usize {
     return @intFromFloat(@ceil(px));
 }
 
 /// `which`, `px` wide, as one byte of coverage a pixel.
-pub fn draw(gpa: std.mem.Allocator, which: Icon, px: f32) ![]u8 {
+pub fn draw(gpa: std.mem.Allocator, which: Icon, style: Style, px: f32) ![]u8 {
     const n = side(px);
     const k = px / GRID;
+    const line = if (style == .outline) THIN else LINE;
     const pixels = try gpa.alloc(Pixel, n * n);
     defer gpa.free(pixels);
     @memset(pixels, .{});
 
     for (drawings.get(which)) |part| {
-        const look, const shape = part;
+        const own_look, const shape = part;
+        const look = if (style == .outline) outlined(own_look) orelse continue else own_look;
         var buf: [192]Segment = undefined;
         const segments: []const Segment = if (shape == .path) flatten(shape.path, &buf) else &.{};
 
@@ -452,14 +470,15 @@ pub fn draw(gpa: std.mem.Allocator, which: Icon, px: f32) ![]u8 {
                 .faint_body => p.faint = @max(p.faint, FAINT * coverage(d - BODY, k)),
                 .shape => p.bright = @max(p.bright, coverage(d, k)),
                 .faint_shape => p.faint = @max(p.faint, FAINT * coverage(d, k)),
-                .line => p.bright = @max(p.bright, coverage(@abs(d) - LINE, k)),
-                .faint_line => p.faint = @max(p.faint, FAINT * coverage(@abs(d) - LINE, k)),
-                .missing_line => p.faint = @max(p.faint, MISSING * coverage(@abs(d) - LINE, k)),
+                .line => p.bright = @max(p.bright, coverage(@abs(d) - line, k)),
+                .faint_line => p.faint = @max(p.faint, FAINT * coverage(@abs(d) - line, k)),
+                .missing_line => p.faint = @max(p.faint, MISSING * coverage(@abs(d) - line, k)),
+                .missing_shape => p.faint = @max(p.faint, FAINT * coverage(if (style == .outline) @abs(d + line) - line else d, k)),
                 .cut_shape => p.cut = @max(p.cut, coverage(d, k)),
-                .cut_line => p.cut = @max(p.cut, coverage(@abs(d) - LINE, k)),
+                .cut_line => p.cut = @max(p.cut, coverage(@abs(d) - line, k)),
                 .slash => {
                     p.cut = @max(p.cut, coverage(@abs(d) - SLASH_GAP, k));
-                    p.over = @max(p.over, coverage(@abs(d) - LINE, k));
+                    p.over = @max(p.over, coverage(@abs(d) - line, k));
                 },
             }
         }
@@ -477,15 +496,15 @@ fn coverage(d: f32, k: f32) f32 {
     return std.math.clamp(0.5 - d * k, 0, 1);
 }
 
-test "every icon has something bright and stays inside its square" {
-    for (std.enums.values(Icon)) |which| {
-        const bits = try draw(std.testing.allocator, which, 24);
+test "every icon has something bright and stays inside its square, in both styles" {
+    for (std.enums.values(Icon)) |which| for (std.enums.values(Style)) |style| {
+        const bits = try draw(std.testing.allocator, which, style, 24);
         defer std.testing.allocator.free(bits);
 
-        errdefer std.debug.print("icon {t}\n", .{which});
-        try std.testing.expect(std.mem.max(u8, bits) > 200);
+        errdefer std.debug.print("icon {t}, {t}\n", .{ which, style });
+        try std.testing.expect(std.mem.max(u8, bits) > 180); // a thin line lies across two pixels
         for (0..24) |i| for ([_]usize{ i, 23 * 24 + i, i * 24, i * 24 + 23 }) |edge| try std.testing.expectEqual(0, bits[edge]);
-    }
+    };
 }
 
 test "arcs go around the right side" {

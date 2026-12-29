@@ -27,7 +27,7 @@ The lock screen is a process of its own (`ext-session-lock-v1`): glass clock, ph
 mkdir -p ~/.config/corner && cp src/platform/config.zon ~/.config/corner/
 ```
 
-The theme (Sky and ember, or Vesper), your own two colours in it, the bar's pieces and their order, the app with its own place, and a 24-hour clock. The file explains itself, applies when it's saved, and may be a link into a dotfiles folder. A mistake changes nothing and shows a message with its line. The shell only reads it; what it remembers by itself (wallpaper, night light, which calendar leads) is in `~/.local/state/corner/state`.
+The theme (Sky and ember, or Vesper), your own two colours in it, two-tone or outline icons, the bar's pieces and their order, the app with its own place, and a 24-hour clock. The file explains itself, applies when it's saved, and may be a link into a dotfiles folder. A mistake changes nothing and shows a message with its line. The shell only reads it; what it remembers by itself (wallpaper, night light, which calendar leads) is in `~/.local/state/corner/state`.
 
 ## Layers
 

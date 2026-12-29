@@ -1,5 +1,6 @@
 //! Shapes, text, pictures, colours, movement, and the surfaces they go on.
 pub const canvas = @import("canvas.zig");
+pub const custom = @import("custom.zig");
 pub const icons = @import("icons.zig");
 pub const input = @import("input.zig");
 pub const pics = @import("pics.zig");

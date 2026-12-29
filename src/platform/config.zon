@@ -9,6 +9,9 @@
     // .primary = "#8ab8ff",
     // .secondary = "#ff9d73",
 
+    // .two_tone or .outline
+    .icons = .two_tone,
+
     // The bar's pieces. Move a name to move the piece, delete it to hide it.
     // bluetooth shows while Bluetooth is on, music while a song is there.
     .left = .{ .clock, .music },

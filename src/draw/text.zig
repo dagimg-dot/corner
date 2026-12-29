@@ -6,6 +6,7 @@ const ft = @import("ft");
 const canvas = @import("canvas.zig");
 const icons = @import("icons.zig");
 const pixels = @import("pixels.zig");
+const config = @import("platform").config;
 const utf8 = @import("platform").utf8;
 
 /// `ethiopic` and `emoji` step in for letters the asked face lacks.
@@ -50,6 +51,7 @@ pub var fonts: Fonts = undefined;
 pub const Fonts = struct {
     lib: ft.FT_Library,
     faces: [weights.len + paths.len]ft.FT_Face,
+    icon_style: config.Icons = .two_tone,
     arena: std.heap.ArenaAllocator,
     cache: std.AutoHashMapUnmanaged(u64, Glyph) = .empty,
 
@@ -74,6 +76,12 @@ pub const Fonts = struct {
             face.* = if (i == @backingInt(Face.emoji)) null else self.faces[@backingInt(Face.semibold)];
         }
         return self;
+    }
+
+    /// Drops everything drawn so far, after a change in how it's drawn.
+    pub fn forget(self: *Fonts) void {
+        self.cache = .empty;
+        _ = self.arena.reset(.free_all);
     }
 
     fn keyOf(face: Face, px: f32, cp: u21, step: u2) u64 {
@@ -191,7 +199,7 @@ pub const Fonts = struct {
         const alloc = self.arena.allocator();
         const key = keyOf(.icons, px, @backingInt(which), 0);
         const bits = if (self.cache.get(key)) |g| g.bits else drawn: {
-            const bits = icons.draw(alloc, which, px) catch return;
+            const bits = icons.draw(alloc, which, self.icon_style, px) catch return;
             self.cache.put(alloc, key, .{ .bits = bits }) catch {};
             break :drawn bits;
         };

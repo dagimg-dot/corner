@@ -7,6 +7,7 @@ const loop = platform.loop;
 const dbus = platform.dbus;
 const config = platform.config;
 const draw = @import("draw");
+const custom = draw.custom;
 const text = draw.text;
 const theme = draw.theme;
 const pics = draw.pics;
@@ -76,6 +77,7 @@ pub fn run() !void {
     try panels.start();
     try osd.start();
     config.follow() catch |err| std.log.warn("changed settings need a restart: {t}", .{err});
+    custom.apply();
     backlight.start() catch |err| std.log.warn("brightness: {t}", .{err});
     osd.light(); // from here on, only a change shows
 
@@ -101,6 +103,7 @@ fn configChanged() void {
     mistake = null;
 
     useColors();
+    custom.apply();
     redraw();
     apps.update();
 }

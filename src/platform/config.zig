@@ -11,11 +11,15 @@ pub const Piece = enum { clock, music, workspaces, pinned, tray, system, bluetoo
 
 pub const Theme = enum { sky_ember, vesper };
 
+pub const Icons = enum { two_tone, outline };
+
 pub const Config = struct {
     theme: Theme = .sky_ember,
     /// Null keeps the theme's own.
     primary: ?[]const u8 = null,
     secondary: ?[]const u8 = null,
+
+    icons: Icons = .two_tone,
 
     left: []const Piece = &.{ .clock, .music },
     center: []const Piece = &.{.workspaces},
