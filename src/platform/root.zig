@@ -1,5 +1,6 @@
 //! Wayland, the bus, programs, the loop: what everything stands on.
 pub const c = @import("c.zig");
+pub const config = @import("config.zig");
 pub const dbus = @import("dbus.zig");
 pub const globals = @import("globals.zig");
 pub const job = @import("job.zig");

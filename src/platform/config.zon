@@ -1,0 +1,22 @@
+// How Corner looks. Save this file as ~/.config/corner/config.zon, change what
+// you like and save again: it applies at once. Every line is optional.
+.{
+    // .sky_ember or .vesper
+    .theme = .sky_ember,
+
+    // Your own two colours in the theme's place, any "#rrggbb". The shades for
+    // light mode and the text on top follow.
+    // .primary = "#8ab8ff",
+    // .secondary = "#ff9d73",
+
+    // The bar's pieces. Move a name to move the piece, delete it to hide it.
+    // bluetooth shows while Bluetooth is on, music while a song is there.
+    .left = .{ .clock, .music },
+    .center = .{.workspaces},
+    .right = .{ .pinned, .tray, .system, .bluetooth, .wifi, .sound, .battery, .messages },
+
+    // The background app that gets its own place, where it says .pinned.
+    .pinned_app = "gize",
+
+    .clock_24h = false,
+}
