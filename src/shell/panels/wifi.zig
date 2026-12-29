@@ -10,10 +10,11 @@ const Spring = @import("draw").spring.Spring;
 const check = @import("services").check;
 const rows = @import("ui").rows;
 const network = @import("services").network;
+const quick = @import("quick.zig");
 const Network = network.Network;
 const panels = @import("../panels.zig");
 
-pub const page: @import("quick.zig").Page = .{ .opened = opened, .refresh = refresh, .height = height, .paint = paint, .key = key, .step = step, .left = left };
+pub const page: quick.Page = .{ .opened = opened, .refresh = refresh, .height = height, .paint = paint, .key = key, .step = step, .left = left };
 
 const PAD = rows.PAD;
 const ASK: f32 = 48;
@@ -35,6 +36,10 @@ var asking_buf: [64]u8 = undefined;
 var asking: []const u8 = "";
 var password: [LONGEST]u8 = undefined;
 var typed: usize = 0;
+/// The question is scrolled into view when it opens: how far that is, and was
+/// when it was last drawn.
+var bring: Spring = .amount;
+var brought: f32 = 1;
 
 var plugs: rows.Plugs = .{};
 
@@ -71,10 +76,11 @@ fn left() void {
 fn step(dt: f32) bool {
     const moving = open.step(dt);
     const drawing = reach.step(dt);
+    const scrolling = bring.step(dt);
     // Closed again: the code goes.
     if (!moving and open.x == 0 and !sharing) network.unshare();
     const plugging = plugs.step(dt);
-    return moving or drawing or plugging;
+    return moving or drawing or scrolling or plugging;
 }
 
 /// Wipes the password that was being typed.
@@ -136,6 +142,8 @@ fn paint(p: Pen, w: f32) void {
     if (current) |n| if (n.shareable) {
         paintShare(p.at(0, y), w);
         y += SHARE + open.x * CODE;
+        // A code is only of use when all of it shows.
+        if (sharing and open.moving()) quick.panel.scroll(@max(hidden(p, y), 0));
     };
     y = rows.heading(p, y, "Networks");
     if (network.state.networks.len == 0) {
@@ -159,8 +167,17 @@ fn paint(p: Pen, w: f32) void {
         if (asking.len > 0 and std.mem.eql(u8, asking, n.name)) {
             paintAsk(p.at(0, y), w);
             y += ASK;
+
+            const below = hidden(p, y);
+            if (below > 0 and brought < 1) quick.panel.scroll(below * (bring.x - brought) / (1 - brought));
+            brought = bring.x;
         }
     }
+}
+
+/// How much of what ends at `y` is below what the card shows.
+fn hidden(p: Pen, y: f32) f32 {
+    return y - (p.cv.clip[3] / p.s - p.y);
 }
 
 /// This laptop, the router and the internet, with what each leg takes. When the
@@ -286,7 +303,12 @@ fn clicked(i: usize) void {
     const again = std.mem.eql(u8, asking, n.name);
     forget();
     network.failed = "";
-    if (!again) asking = std.fmt.bufPrint(&asking_buf, "{s}", .{n.name}) catch "";
+    if (!again) {
+        asking = std.fmt.bufPrint(&asking_buf, "{s}", .{n.name}) catch "";
+        bring.jump(0);
+        bring.target = 1;
+        brought = 0;
+    }
     panels.draw();
 }
 
