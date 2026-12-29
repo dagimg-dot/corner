@@ -10,7 +10,16 @@ const gpa = std.heap.c_allocator;
 const script = @embedFile("sound.sh");
 
 /// `serial` is PipeWire's number for it, which `App.pinned` refers to.
-pub const Device = struct { id: []const u8, name: []const u8, used: bool, serial: u32 = 0, volume: f32 = 0, muted: bool = false };
+pub const Device = struct {
+    id: []const u8,
+    name: []const u8,
+    used: bool,
+    serial: u32 = 0,
+    volume: f32 = 0,
+    muted: bool = false,
+    /// Headphones, earbuds or a headset.
+    worn: bool = false,
+};
 
 /// One stream that plays.
 pub const App = struct {
@@ -65,7 +74,7 @@ fn gotState(asked: usize, ok: bool, out: []const u8) void {
     changed();
 }
 
-const Dev = struct { index: u32 = 0, name: []const u8, description: []const u8 = "", mute: bool = false, volume: std.json.Value = .null };
+const Dev = struct { index: u32 = 0, name: []const u8, description: []const u8 = "", mute: bool = false, volume: std.json.Value = .null, properties: std.json.Value = .null };
 const Stream = struct { index: u32, source: u32 = 0, mute: bool = false, corked: bool = false, volume: std.json.Value = .null, properties: std.json.Value = .null };
 
 fn parse(a: std.mem.Allocator, out: []const u8) !State {
@@ -134,11 +143,12 @@ fn device(a: std.mem.Allocator, d: Dev, main: []const u8) !Device {
         .serial = d.index,
         .volume = percent(d.volume),
         .muted = d.mute,
+        .worn = std.mem.indexOf(u8, d.description, "Head") != null or std.mem.indexOf(u8, try property(a, d, "device.icon_name"), "head") != null,
     };
 }
 
 /// A stream's property as one line of a sensible length, "" without one.
-fn property(a: std.mem.Allocator, s: Stream, key: []const u8) ![]const u8 {
+fn property(a: std.mem.Allocator, s: anytype, key: []const u8) ![]const u8 {
     if (s.properties != .object) return "";
     const value = s.properties.object.get(key) orelse return "";
     return if (value == .string) clean(a, value.string) else "";
@@ -312,7 +322,7 @@ test "devices, apps with their title and pin, and who listens" {
     var a: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer a.deinit();
     const s = try parse(a.allocator(),
-        \\{"modules":[],"sinks":[{"index":1,"name":"spk","description":"MacBook Pro J293 Speakers","mute":false},{"index":2,"name":"bt","description":"Buds"}],"sources":[{"index":3,"name":"spk.monitor","description":"Monitor"},{"index":4,"name":"mic","description":"Built-in Audio Microphone","mute":true,"volume":{"mono":{"value_percent":"37%"}}}],"sink_inputs":[{"index":7,"sink":4294967295,"mute":true,"volume":{"front-left":{"value_percent":"150%"}},"properties":{"application.name":"Brave","media.name":"A\nsong","object.id":"60","application.icon_name":"/etc/passwd","application.process.binary":"brave"}},{"index":8,"sink":1,"properties":{"application.name":"Brave","media.name":"playback","object.id":"61"}},{"index":9,"properties":{}},{"index":10,"sink":1,"properties":"nonsense"}],"source_outputs":[{"index":20,"source":4,"properties":{"application.name":"Meet"}},{"index":21,"source":4,"properties":{"application.name":"Meet"}},{"index":22,"source":3,"properties":{"application.name":"Recorder"}},{"index":23,"source":4,"corked":true,"properties":{"application.name":"Paused"}},{"index":24,"source":4,"properties":{}}]}
+        \\{"modules":[],"sinks":[{"index":1,"name":"spk","description":"MacBook Pro J293 Speakers","mute":false},{"index":2,"name":"bt","description":"Buds","properties":{"device.icon_name":"audio-headset-bluetooth"}}],"sources":[{"index":3,"name":"spk.monitor","description":"Monitor"},{"index":4,"name":"mic","description":"Built-in Audio Microphone","mute":true,"volume":{"mono":{"value_percent":"37%"}}}],"sink_inputs":[{"index":7,"sink":4294967295,"mute":true,"volume":{"front-left":{"value_percent":"150%"}},"properties":{"application.name":"Brave","media.name":"A\nsong","object.id":"60","application.icon_name":"/etc/passwd","application.process.binary":"brave"}},{"index":8,"sink":1,"properties":{"application.name":"Brave","media.name":"playback","object.id":"61"}},{"index":9,"properties":{}},{"index":10,"sink":1,"properties":"nonsense"}],"source_outputs":[{"index":20,"source":4,"properties":{"application.name":"Meet"}},{"index":21,"source":4,"properties":{"application.name":"Meet"}},{"index":22,"source":3,"properties":{"application.name":"Recorder"}},{"index":23,"source":4,"corked":true,"properties":{"application.name":"Paused"}},{"index":24,"source":4,"properties":{}}]}
         \\Found "default" metadata 41
         \\update: id:0 key:'default.configured.audio.sink' value:'{ "name": "bt" }' type:'Spa:String:JSON'
         \\update: id:0 key:'default.audio.sink' value:'{ "name": "spk" }' type:'Spa:String:JSON'
@@ -323,6 +333,7 @@ test "devices, apps with their title and pin, and who listens" {
     );
     try std.testing.expectEqualStrings("MacBook Speakers", s.outputs[0].name);
     try std.testing.expect(s.outputs[0].used and !s.outputs[1].used);
+    try std.testing.expect(!s.outputs[0].worn and s.outputs[1].worn);
     try std.testing.expectEqual(1, s.inputs.len);
     try std.testing.expectEqualStrings("Microphone", s.inputs[0].name);
     try std.testing.expect(s.inputs[0].used and s.inputs[0].muted);

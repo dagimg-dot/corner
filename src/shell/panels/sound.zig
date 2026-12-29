@@ -195,7 +195,7 @@ fn paint(p: Pen, w: f32) void {
 
 fn choice(p: Pen, w: f32, d: audio.Device, icon: text.Icon, click: *const fn (usize) void, i: usize) void {
     _ = rows.row(p, 0, w, .{
-        .icon = if (std.mem.indexOf(u8, d.name, "Head") != null) .headphones else icon,
+        .icon = if (d.worn) .headphones else icon,
         .on = d.used,
         .text = d.name,
         .mark = if (d.used) .check else null,
