@@ -425,11 +425,11 @@ fn paintBattery(p: Pen, x: f32) void {
     if (bat.charging) p.icon(.bolt, 12, x + 32, MID, col) else p.box(.{ .x = body.x + body.w + p.snap(1), .y = MID - 2.4, .w = p.snap(1.7), .h = 4.8 }, 0.85, col.alpha(0.42));
 }
 
-/// How busy the processor is and how full the memory.
+/// How full the memory is and how busy the processor.
 fn paintMeters(p: Pen, from: f32) void {
     const t = theme.now();
     var x = from;
-    for ([_]Icon{ .cpu, .memory }, [_]u8{ machine.load.cpu, machine.load.memory }) |icon, percent| {
+    for ([_]Icon{ .memory, .cpu }, [_]u8{ machine.load.memory, machine.load.cpu }) |icon, percent| {
         const h = @max(14 * @as(f32, @floatFromInt(percent)) / 100, 1.5);
         p.icon(icon, ICON, x + ICON / 2, MID, t.muted);
         p.box(.{ .x = x + ICON + 4, .y = MID - 7, .w = 4, .h = 14 }, 2, t.hover);
