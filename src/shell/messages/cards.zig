@@ -12,6 +12,7 @@ const pics = @import("draw").pics;
 const messages = @import("services").messages;
 const Message = messages.Message;
 const mpris = @import("services").mpris;
+const logo = @import("ui").logo;
 const clock = @import("services").clock;
 const Spring = @import("draw").spring.Spring;
 
@@ -291,7 +292,7 @@ pub fn background(m: *Message, scale: f32) canvas.Color {
 fn drawHeader(p: Pen, m: *Message, icon: ?canvas.Picture, c: tint.Tint, o: Options) void {
     const cy = PADDING + HEADER / 2;
     const square: Rect = .{ .x = PADDING, .y = PADDING, .w = ICON, .h = ICON };
-    if (icon) |i| p.image(i, square, 5) else {
+    if (icon) |i| p.image(i, square, 5) else if (m.own) logo.draw(p, .here, PADDING, PADDING + 1, ICON - 2, 0, c.text, c.accent, c.fill) else {
         p.box(square, 5, c.accent);
         p.icon(if (m.critical) .alert else switch (m.kind) {
             .music => .music,
