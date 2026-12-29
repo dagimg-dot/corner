@@ -8,7 +8,7 @@ const pixels = @import("pixels.zig");
 const Picture = @import("canvas.zig").Picture;
 
 const gpa = std.heap.c_allocator;
-const script = @embedFile("picture.sh");
+pub const script = @embedFile("picture.sh");
 
 pub const Pic = struct {
     key: []const u8,

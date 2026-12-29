@@ -58,6 +58,7 @@ pub fn run() !void {
     pics.changed = picturesChanged;
     messages.gone = cards.forget;
     config.changed = configChanged;
+    config.icons_changed = custom.readIcons;
     custom.changed = customChanged;
 
     try clock.start();
@@ -79,6 +80,7 @@ pub fn run() !void {
     try osd.start();
     config.follow() catch |err| std.log.warn("changed settings need a restart: {t}", .{err});
     custom.apply();
+    custom.readIcons();
     backlight.start() catch |err| std.log.warn("brightness: {t}", .{err});
     osd.light(); // from here on, only a change shows
 
@@ -100,6 +102,8 @@ fn tellMistake() void {
         .{ "Your settings weren't applied", why }
     else if (custom.font_problem) |why|
         .{ "Your font wasn't applied", why }
+    else if (custom.icon_problem) |why|
+        .{ "One of your icons wasn't applied", why }
     else {
         if (mistake) |id| if (messages.byId(id)) |m| messages.remove(m);
         mistake = null;
@@ -118,7 +122,7 @@ fn configChanged() void {
     tellMistake();
 }
 
-/// Another font.
+/// Another font or other icons.
 fn customChanged() void {
     picturesChanged(); // sizes are different too
     toasts.draw();

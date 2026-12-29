@@ -287,6 +287,7 @@ pub fn main(what: ?[]const u8) !void {
     input.start();
     custom.changed = pictureCame;
     custom.apply();
+    custom.readIcons();
     try globals.connect();
     if (part.subcompositor == null) return error.NoSubsurfaces;
 

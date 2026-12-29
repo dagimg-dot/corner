@@ -29,7 +29,7 @@ mkdir -p ~/.config/corner && cp src/platform/config.zon ~/.config/corner/
 
 The theme (Sky and ember, or Vesper), your own two colours in it, any installed font, two-tone or outline icons, the bar's pieces and their order, the app with its own place, and a 24-hour clock. The file explains itself, applies when it's saved, and may be a link into a dotfiles folder. A mistake changes nothing and shows a message with its line. The shell only reads it; what it remembers by itself (wallpaper, night light, which calendar leads) is in `~/.local/state/corner/state`.
 
-The font is looked up in the background, so one that can't be used shows a message and the built-in one stays, on the lock too.
+A picture in `~/.config/corner/icons` replaces the icon it's named after, such as `bell.svg` or `bell.png`; only its shape counts, the colour comes from the theme. The font and these pictures are read in the background, so a bad one shows a message and the built-in one stays, on the lock too.
 
 ## Layers
 

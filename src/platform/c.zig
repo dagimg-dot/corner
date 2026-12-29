@@ -84,6 +84,8 @@ pub const IN_MOVED_FROM: u32 = 0x40;
 pub const IN_MOVED_TO: u32 = 0x80;
 pub const IN_CREATE: u32 = 0x100;
 pub const IN_DELETE: u32 = 0x200;
+/// Followed by `len` bytes of name.
+pub const InotifyEvent = extern struct { wd: c_int, mask: u32, cookie: u32, len: u32 };
 pub extern "c" fn getenv(name: [*:0]const u8) ?[*:0]const u8;
 pub extern "c" fn __errno_location() *c_int;
 

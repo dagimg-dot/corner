@@ -13,6 +13,9 @@ pub const Theme = enum { sky_ember, vesper };
 
 pub const Icons = enum { two_tone, outline };
 
+/// The file that explains every setting.
+pub const explained = @embedFile("config.zon");
+
 pub const Config = struct {
     theme: Theme = .sky_ember,
     /// Null keeps the theme's own.
@@ -47,6 +50,8 @@ pub var now: Config = .{};
 pub var problem: ?[]const u8 = null;
 /// Called when `now` or `problem` is different.
 pub var changed: *const fn () void = loop.nothing;
+/// Called when a file in the icons' folder is different.
+pub var icons_changed: *const fn () void = loop.nothing;
 
 /// What `now` points into.
 var kept: std.heap.ArenaAllocator = .init(gpa);
@@ -55,8 +60,11 @@ var problem_buf: [600]u8 = undefined;
 var text: ?[:0]u8 = null;
 
 var watcher: c_int = -1;
+/// What `watcher` calls the icons' folder.
+var icons_watch: c_int = -1;
 /// When to read it again, in ms.
 var due: ?i64 = null;
+var icons_due: ?i64 = null;
 
 /// Reads the file. Returns whether it's different from last time.
 pub fn load() bool {
@@ -100,18 +108,34 @@ pub fn follow() !void {
 }
 
 fn saved(fd: c_int) void {
-    var events: [4096]u8 = undefined;
-    while (c.read(fd, &events, events.len) > 0) {}
-    due = c.monoMs() + 100; // editors save in several steps
+    const soon = c.monoMs() + 100; // editors save in several steps
+    var events: [4096]u8 align(@alignOf(c.InotifyEvent)) = undefined;
+    while (true) {
+        const n = c.read(fd, &events, events.len);
+        if (n <= 0) return;
+
+        var at: usize = 0;
+        while (at < n) {
+            const event: *const c.InotifyEvent = @ptrCast(@alignCast(events[at..].ptr));
+            if (event.wd == icons_watch) icons_due = soon else due = soon;
+            at += @sizeOf(c.InotifyEvent) + event.len;
+        }
+    }
 }
 
 fn tick(ms: i64) i64 {
-    const at = due orelse return loop.NEVER;
+    const at = @min(due orelse loop.NEVER, icons_due orelse loop.NEVER);
+    if (at == loop.NEVER) return loop.NEVER;
     if (ms < at) return at - ms;
+    const file = due != null;
+    const icons = icons_due != null;
     due = null;
+    icons_due = null;
 
+    const folder = icons_watch;
     watchFolders(); // it may be a link to another file now
-    if (load()) changed();
+    if (file and load()) changed();
+    if (icons or icons_watch != folder) icons_changed();
     return loop.NEVER;
 }
 
@@ -120,23 +144,31 @@ fn tick(ms: i64) i64 {
 fn watchFolders() void {
     var pb: [256]u8 = undefined;
     const file = path(&pb) orelse return;
-    watchFolderOf(std.mem.span(file));
+    _ = watchFolderOf(std.mem.span(file));
+    var ib: [256]u8 = undefined;
+    if (iconPath(&ib, "")) |folder| icons_watch = watchFolderOf(folder);
 
     var full: [4096]u8 = undefined;
-    if (c.realpath(file, &full)) |real| watchFolderOf(std.mem.span(real));
+    if (c.realpath(file, &full)) |real| _ = watchFolderOf(std.mem.span(real));
 }
 
-fn watchFolderOf(file: []const u8) void {
+fn watchFolderOf(file: []const u8) c_int {
     var buf: [4096]u8 = undefined;
-    const slash = std.mem.lastIndexOfScalar(u8, file, '/') orelse return;
-    const folder = std.mem.printSentinel(&buf, "{s}", .{file[0..slash]}, 0) catch return;
+    const slash = std.mem.lastIndexOfScalar(u8, file, '/') orelse return -1;
+    const folder = std.mem.printSentinel(&buf, "{s}", .{file[0..slash]}, 0) catch return -1;
     _ = c.mkdir(folder, 0o755); // so there's something to watch
-    _ = c.inotify_add_watch(watcher, folder, c.IN_CLOSE_WRITE | c.IN_MOVED_FROM | c.IN_MOVED_TO | c.IN_CREATE | c.IN_DELETE);
+    return c.inotify_add_watch(watcher, folder, c.IN_CLOSE_WRITE | c.IN_MOVED_FROM | c.IN_MOVED_TO | c.IN_CREATE | c.IN_DELETE);
 }
 
 fn path(buf: []u8) ?[*:0]const u8 {
     const home = c.getenv("HOME") orelse return null;
     return std.mem.printSentinel(buf, "{s}/.config/corner/config.zon", .{home}, 0) catch null;
+}
+
+/// Where a picture that replaces an icon is; the folder itself for "".
+pub fn iconPath(buf: []u8, name: []const u8) ?[:0]const u8 {
+    const home = c.getenv("HOME") orelse return null;
+    return std.mem.printSentinel(buf, "{s}/.config/corner/icons/{s}", .{ home, name }, 0) catch null;
 }
 
 /// Says in `why` what's wrong when it fails.
@@ -179,7 +211,7 @@ test "the explained file says what applies without one" {
     defer arena.deinit();
     var buf: [600]u8 = undefined;
     var why: std.Io.Writer = .fixed(&buf);
-    try std.testing.expectEqualDeep(Config{}, try parse(arena.allocator(), @embedFile("config.zon"), &why));
+    try std.testing.expectEqualDeep(Config{}, try parse(arena.allocator(), explained, &why));
     try std.testing.expectEqualDeep(Config{}, try parse(arena.allocator(), " \n", &why));
 }
 

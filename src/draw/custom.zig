@@ -1,19 +1,25 @@
-//! The person's own font, and how they want the icons. The font is looked up in
-//! the background: until then, and when that fails, what was there shows. So a
-//! bad font can't stop anything, least of all the lock.
+//! The person's own font and icons, in place of the built-in ones. They're found
+//! and read in the background: until then, and when that fails, what was there
+//! shows. So a bad font or picture can't stop anything, least of all the lock.
 const std = @import("std");
 const platform = @import("platform");
 const config = platform.config;
 const job = platform.job;
 const loop = platform.loop;
+const icons = @import("icons.zig");
+const pics = @import("pics.zig");
 const text = @import("text.zig");
 
-/// Called when the text looks different, or its font can't be used.
+const Icon = icons.Icon;
+
+/// Called when the text or the icons look different, or something can't be used.
 pub var changed: *const fn () void = loop.nothing;
-/// Why the font isn't used; null when all is well.
+/// Why the font, or one of the pictures, isn't used; null when all is well.
 pub var font_problem: ?[]const u8 = null;
+pub var icon_problem: ?[]const u8 = null;
 
 var font_buf: [300]u8 = undefined;
+var icon_buf: [300]u8 = undefined;
 
 /// Takes what the settings say. Again after each change.
 pub fn apply() void {
@@ -92,4 +98,94 @@ test "a font counts only when it's the one that was asked for" {
     for ([_][]const u8{ "Noto Sans", "", "Inter" }) |other| try std.testing.expectEqual(null, read(out, other, &buf));
     try std.testing.expectEqual(null, read("Inter\n0\n/a.ttf\n", "Inter", &buf));
     try std.testing.expectEqual(null, read("", "Inter", &buf));
+}
+
+// ---- the icons ----
+
+const Kind = enum { svg, png };
+const Mask = [icons.LARGE * icons.LARGE]u8;
+
+/// The pictures still to read, one after another so that many don't slow everything down.
+var waiting: std.EnumArray(Icon, ?Kind) = .initFill(null);
+var reading: ?Icon = null;
+/// The folder changed while one was being read.
+var stale = false;
+var masks: std.EnumArray(Icon, Mask) = .initUndefined();
+
+/// Looks through the folder. Again after each change in it.
+pub fn readIcons() void {
+    if (reading != null) {
+        stale = true;
+        return;
+    }
+    icon_problem = null;
+    waiting = .initFill(null);
+
+    var pb: [256]u8 = undefined;
+    if (config.iconPath(&pb, "")) |path| if (std.c.opendir(path)) |folder| {
+        defer _ = std.c.closedir(folder);
+        while (std.c.readdir(folder)) |entry| wait(std.mem.span(@as([*:0]const u8, @ptrCast(&entry.name))));
+    };
+
+    for (std.enums.values(Icon)) |which| if (waiting.get(which) == null) text.fonts.own_icons.set(which, null);
+    next();
+}
+
+fn wait(name: []const u8) void {
+    const dot = std.mem.lastIndexOfScalar(u8, name, '.') orelse return;
+    const kind = std.meta.stringToEnum(Kind, name[dot + 1 ..]) orelse return;
+    if (dot == 0 or name[0] == '.') return; // an editor's
+    const which = std.meta.stringToEnum(Icon, name[0..dot]) orelse return complain("{s}: no icon has this name.", .{name});
+    if (waiting.get(which) != .svg) waiting.set(which, kind); // a drawing is sharper
+}
+
+fn next() void {
+    for (std.enums.values(Icon)) |which| {
+        const kind = waiting.get(which) orelse continue;
+        waiting.set(which, null);
+
+        var nb: [64]u8 = undefined;
+        var pb: [256]u8 = undefined;
+        const name = std.mem.print(&nb, "{t}.{t}", .{ which, kind }) catch unreachable;
+        const path = config.iconPath(&pb, name) orelse continue;
+        reading = which;
+        _ = job.run(&.{ "sh", "-c", pics.script, "icon", std.fmt.comptimePrint("{d}x{d}", .{ icons.LARGE, icons.LARGE }), "contain", path }, "", came, 0);
+        return;
+    }
+    text.fonts.forget();
+    changed();
+}
+
+fn came(_: usize, _: bool, bgra: []const u8) void {
+    const which = reading.?;
+    reading = null;
+    if (stale) {
+        stale = false;
+        return readIcons();
+    }
+
+    const mask = masks.getPtr(which);
+    if (bgra.len == mask.len * 4) {
+        for (mask, 0..) |*to, i| to.* = bgra[i * 4 + 3];
+        text.fonts.own_icons.set(which, mask);
+    } else {
+        text.fonts.own_icons.set(which, null);
+        complain("{t}: this picture can't be read.", .{which});
+    }
+    next();
+}
+
+fn complain(comptime why: []const u8, values: anytype) void {
+    icon_problem = std.mem.print(&icon_buf, why, values) catch "One of the pictures can't be used.";
+    std.log.err("icons: {s}", .{icon_problem.?});
+}
+
+test "files are told apart by name, and a drawing wins over a picture" {
+    defer waiting = .initFill(null);
+    defer icon_problem = null;
+    for ([_][]const u8{ "bell.svg", "bell.png", "sun.png", ".moon.svg.swp", ".svg", "notes.txt", "README" }) |name| wait(name);
+    try std.testing.expectEqual(.svg, waiting.get(.bell));
+    try std.testing.expectEqual(.png, waiting.get(.sun));
+    try std.testing.expectEqual(null, waiting.get(.moon));
+    try std.testing.expectEqual(null, icon_problem);
 }

@@ -59,6 +59,8 @@ pub const Fonts = struct {
     /// In place of Geist.
     own: ?[weights.len]ft.FT_Face = null,
     icon_style: config.Icons = .two_tone,
+    /// Icons from the person's own pictures.
+    own_icons: std.EnumArray(Icon, ?*const [icons.LARGE * icons.LARGE]u8) = .initFill(null),
     arena: std.heap.ArenaAllocator,
     cache: std.AutoHashMapUnmanaged(u64, Glyph) = .empty,
 
@@ -231,7 +233,7 @@ pub const Fonts = struct {
         const alloc = self.arena.allocator();
         const key = keyOf(.icons, px, @backingInt(which), 0);
         const bits = if (self.cache.get(key)) |g| g.bits else drawn: {
-            const bits = icons.draw(alloc, which, self.icon_style, px) catch return;
+            const bits = (if (self.own_icons.get(which)) |mask| icons.shrink(alloc, mask, px) else icons.draw(alloc, which, self.icon_style, px)) catch return;
             self.cache.put(alloc, key, .{ .bits = bits }) catch {};
             break :drawn bits;
         };

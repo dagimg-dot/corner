@@ -496,6 +496,61 @@ fn coverage(d: f32, k: f32) f32 {
     return std.math.clamp(0.5 - d * k, 0, 1);
 }
 
+/// The side of a mask for `shrink`.
+pub const LARGE = 96;
+
+/// `mask`, one byte a pixel, brought from `LARGE` down to what `draw` makes.
+pub fn shrink(gpa: std.mem.Allocator, mask: *const [LARGE * LARGE]u8, px: f32) ![]u8 {
+    const n = side(px);
+    const step = LARGE / px;
+    const bits = try gpa.alloc(u8, n * n);
+    for (bits, 0..) |*b, i| {
+        const x = @as(f32, @floatFromInt(i % n)) * step;
+        const y = @as(f32, @floatFromInt(i / n)) * step;
+
+        var sum: f32 = 0;
+        var row: usize = @intFromFloat(y);
+        while (row < LARGE and @as(f32, @floatFromInt(row)) < y + step) : (row += 1) {
+            var col: usize = @intFromFloat(x);
+            while (col < LARGE and @as(f32, @floatFromInt(col)) < x + step) : (col += 1) {
+                sum += shared(row, y, step) * shared(col, x, step) * @as(f32, @floatFromInt(mask[row * LARGE + col]));
+            }
+        }
+        b.* = @intFromFloat(@min(255, @round(sum / (step * step))));
+    }
+    return bits;
+}
+
+/// How much of pixel `at` lies between `from` and `from + long`.
+fn shared(at: usize, from: f32, long: f32) f32 {
+    const a: f32 = @floatFromInt(at);
+    return @min(a + 1, from + long) - @max(a, from);
+}
+
+test "a picture keeps its strength at every size" {
+    const gpa = std.testing.allocator;
+    const mask: [LARGE * LARGE]u8 = @splat(200);
+    for ([_]f32{ 13, 16, 22.5, 24, 96, 130 }) |px| {
+        const bits = try shrink(gpa, &mask, px);
+        defer gpa.free(bits);
+        try std.testing.expectEqual(side(px) * side(px), bits.len);
+        try std.testing.expectApproxEqAbs(200, @as(f32, @floatFromInt(bits[bits.len / 2])), 1);
+        try std.testing.expectApproxEqAbs(200, @as(f32, @floatFromInt(bits[0])), 1);
+    }
+}
+
+test "the settings explain every icon's name" {
+    const explained = @import("platform").config.explained;
+    for (std.enums.values(Icon)) |which| {
+        var words = std.mem.tokenizeAny(u8, explained, " \n");
+        const found = while (words.next()) |word| {
+            if (std.mem.eql(u8, word, @tagName(which))) break true;
+        } else false;
+        errdefer std.debug.print("icon {t}\n", .{which});
+        try std.testing.expect(found);
+    }
+}
+
 test "every icon has something bright and stays inside its square, in both styles" {
     for (std.enums.values(Icon)) |which| for (std.enums.values(Style)) |style| {
         const bits = try draw(std.testing.allocator, which, style, 24);
