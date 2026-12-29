@@ -14,6 +14,8 @@ const Job = struct {
     out: std.ArrayList(u8) = .empty,
     done: ?Done,
     arg: usize,
+    /// What it writes gives a secret away: see `runSecret`.
+    secret: bool = false,
 };
 
 var jobs: std.ArrayList(Job) = .empty;
@@ -26,6 +28,20 @@ pub fn run(argv: []const []const u8, input: []const u8, done: ?Done, arg: usize)
         if (done) |f| f(arg, false, "");
         return null;
     };
+}
+
+/// The most a secret's output may be; more is cut off.
+const SECRET_ROOM = 32 * 1024;
+
+/// As `run`, for output that gives a secret away. It stays in one place, which
+/// is wiped once `done` has seen it.
+pub fn runSecret(argv: []const []const u8, input: []const u8, done: ?Done, arg: usize) ?c_int {
+    const pid = run(argv, input, done, arg) orelse return null;
+    const job = &jobs.items[jobs.items.len - 1];
+    // All of it at once: a list that grows leaves copies behind. Without the room nothing is kept.
+    job.secret = true;
+    job.out.ensureTotalCapacityPrecise(gpa, SECRET_ROOM) catch {};
+    return pid;
 }
 
 /// Sends values to a program one at a time, for a slider: while one is on its
@@ -102,16 +118,23 @@ fn read(fd: c_int) void {
     } else return;
 
     var buf: [16 * 1024]u8 = undefined;
+    const secret = jobs.items[i].secret;
+    defer if (secret) std.crypto.secureZero(u8, &buf);
     while (true) {
         const n = c.read(fd, &buf, buf.len);
         if (n < 0) return; // nothing more for now
         if (n == 0) break;
-        jobs.items[i].out.appendSlice(gpa, buf[0..@intCast(n)]) catch {};
+        const got = buf[0..@intCast(n)];
+        if (secret) {
+            const out = &jobs.items[i].out;
+            out.appendSliceAssumeCapacity(got[0..@min(got.len, out.capacity - out.items.len)]);
+        } else jobs.items[i].out.appendSlice(gpa, got) catch {};
     }
 
     loop.unwatch(fd);
     var job = jobs.swapRemove(i);
     defer job.out.deinit(gpa);
+    defer if (job.secret) std.crypto.secureZero(u8, job.out.allocatedSlice());
     _ = c.close(job.fd);
     var status: c_int = -1;
     _ = c.waitpid(job.pid, &status, 0);
@@ -131,6 +154,23 @@ test "a program gets its input and its output comes back" {
     _ = run(&.{ "head", "-n", "1" }, "a secret\n", seen.done, 7);
     while (jobs.items.len > 0) try loop.turn();
     try std.testing.expect(seen.ok);
+}
+
+test "a secret's output never moves, and never outgrows its room" {
+    const seen = struct {
+        var len: usize = 0;
+        fn done(_: usize, ok: bool, out: []const u8) void {
+            if (ok) len = out.len;
+        }
+    };
+    _ = runSecret(&.{ "echo", "a secret" }, "", seen.done, 0);
+    while (jobs.items.len > 0) try loop.turn();
+    try std.testing.expectEqual(9, seen.len);
+
+    seen.len = 0;
+    _ = runSecret(&.{ "head", "-c", "100000", "/dev/zero" }, "", seen.done, 0);
+    while (jobs.items.len > 0) try loop.turn();
+    try std.testing.expect(seen.len <= SECRET_ROOM);
 }
 
 test "more programs at once than the loop can wait for" {

@@ -1,23 +1,28 @@
-//! Wi-Fi details: the way to the internet, the connection and
-//! the networks in range.
+//! Wi-Fi details: the way to the internet, the connection, the code a guest
+//! joins with, and the networks in range.
 const std = @import("std");
 const surface = @import("draw").surface;
 const Pen = surface.Pen;
 const text = @import("draw").text;
 const Key = @import("platform").keyboard.Key;
 const theme = @import("draw").theme;
+const Spring = @import("draw").spring.Spring;
 const check = @import("services").check;
 const rows = @import("ui").rows;
 const network = @import("services").network;
 const Network = network.Network;
 const panels = @import("../panels.zig");
 
-pub const page: @import("quick.zig").Page = .{ .opened = opened, .refresh = refresh, .height = height, .paint = paint, .key = key, .left = left };
+pub const page: @import("quick.zig").Page = .{ .opened = opened, .refresh = refresh, .height = height, .paint = paint, .key = key, .step = step, .left = left };
 
 const ASK: f32 = 46;
 /// The path to the internet, and the sentence under it.
 const PATH: f32 = 42;
 const VERDICT: f32 = 30;
+/// The button that shares, and the code with the network's name under it.
+const SHARE: f32 = 42;
+const SQUARE: f32 = 152;
+const CODE: f32 = SQUARE + 30;
 /// The shortest and longest a WPA password can be.
 const SHORTEST = 8;
 const LONGEST = 63;
@@ -27,6 +32,10 @@ var asking_buf: [64]u8 = undefined;
 var asking: []const u8 = "";
 var password: [LONGEST]u8 = undefined;
 var typed: usize = 0;
+
+/// The code was asked for, and how far it has opened.
+var sharing = false;
+var open: Spring = .amount;
 
 fn opened() void {
     forget();
@@ -43,7 +52,17 @@ fn refresh() void {
 /// Nothing is asked and no password is kept while the page doesn't show.
 fn left() void {
     forget();
+    sharing = false;
+    open.jump(0);
+    network.unshare();
     check.forget();
+}
+
+fn step(dt: f32) bool {
+    const moving = open.step(dt);
+    // Closed again: the code goes.
+    if (!moving and open.x == 0 and !sharing) network.unshare();
+    return moving;
 }
 
 /// Wipes the password that was being typed.
@@ -54,9 +73,16 @@ fn forget() void {
 }
 
 fn height() f32 {
+    // The code came, or went with its network.
+    if (network.code.side == 0) open.jump(0);
+    open.target = if (sharing and network.code.side > 0) 1 else 0;
+
     const list = network.state.networks;
     var h: f32 = PATH + VERDICT + rows.HEADING + @as(f32, @floatFromInt(@max(list.len, 1))) * rows.ROW;
-    if (network.state.current() != null) h += 3 * rows.FACT;
+    if (network.state.current()) |n| {
+        h += 3 * rows.FACT;
+        if (n.shareable) h += SHARE + open.x * CODE;
+    }
     if (counting()) h += rows.FACT;
     if (asked() != null) h += ASK;
     return h;
@@ -82,7 +108,8 @@ fn paint(p: Pen, w: f32) void {
     p.writeMid(.medium, 13, w / 2, PATH + 9, report.words, theme.now().on);
 
     var y: f32 = PATH + VERDICT;
-    if (network.state.current()) |n| {
+    const current = network.state.current();
+    if (current) |n| {
         const address = network.state.address;
         y = rows.fact(p, y, w, "IP address", if (address.len > 0) address else "None yet");
         y = rows.fact(p, y, w, "Signal", std.fmt.bufPrint(&buf, "{d}%, {s}", .{ n.signal, band(n.mhz) }) catch "");
@@ -94,6 +121,10 @@ fn paint(p: Pen, w: f32) void {
         const now = if (check.rate) |r| std.fmt.bufPrint(&buf, "{s} down, {s} up", .{ check.speed(&down, r[0]), check.speed(&up, r[1]) }) catch "" else "…";
         y = rows.fact(p, y, w, "Right now", now);
     }
+    if (current) |n| if (n.shareable) {
+        paintShare(p.at(0, y), w);
+        y += SHARE + open.x * CODE;
+    };
     y = rows.heading(p, y, "Networks");
     if (network.state.networks.len == 0) {
         _ = p.write(.text, 13.5, 10, y + rows.ROW / 2, if (network.state.on) "No networks in range" else "Wi-Fi is off", theme.now().muted);
@@ -145,6 +176,59 @@ fn paintPath(p: Pen, w: f32, r: check.Report) void {
     p.icon(.laptop, 22, at[0], cy, plain);
     p.icon(.router, 22, at[1], cy, if (r.router.state == .good or r.router.state == .unknown) plain else t.red);
     p.icon(.globe, 22, at[2], cy, if (r.internet.state == .good or r.internet.state == .unknown) plain else t.red);
+}
+
+/// The button, and under it the code while that is open.
+fn paintShare(p: Pen, w: f32) void {
+    const t = theme.now();
+    const button: surface.Rect = .{ .x = 10, .y = 6, .w = w - 20, .h = 32 };
+    const over = p.hit(button, .{ .click = share });
+    p.box(button, 5, if (over) t.hover else t.surface);
+    const words = if (open.target == 1) "Hide the code" else if (network.share_failed) "Could not make the code" else "Share with a QR code";
+    p.writeMid(.medium, 13, w / 2, button.y + button.h / 2, words, t.on);
+
+    if (network.code.side > 0 and open.x > 0) paintCode(p.at(0, SHARE), w);
+}
+
+/// Dark squares on white in both themes: that is what every phone reads.
+fn paintCode(p: Pen, w: f32) void {
+    const t = theme.now();
+    const code = &network.code;
+    const fade = p.cv.fade;
+    defer p.cv.fade = fade;
+    p.cv.fade = fade * std.math.clamp(open.x, 0, 1);
+    const before = p.clip(.{ .x = 0, .y = 0, .w = w, .h = open.x * CODE });
+    defer p.unclip(before);
+
+    const box: surface.Rect = .{ .x = p.snap((w - SQUARE) / 2), .y = 4, .w = SQUARE, .h = SQUARE };
+    p.box(box, 5, if (theme.is_dark) t.on else t.raised);
+
+    // Every square the same whole number of pixels, with four empty ones around.
+    const side: f32 = @floatFromInt(code.side);
+    const one = @floor(SQUARE * p.s / (side + 8)) / p.s;
+    const x0 = @round((p.x + box.x + (SQUARE - side * one) / 2) * p.s) / p.s - p.x;
+    const y0 = @round((p.y + box.y + (SQUARE - side * one) / 2) * p.s) / p.s - p.y;
+    for (code.dark[0 .. code.side * code.side], 0..) |dark, i| {
+        if (!dark) continue;
+        const x: f32 = @floatFromInt(i % code.side);
+        const y: f32 = @floatFromInt(i / code.side);
+        p.box(.{ .x = x0 + x * one, .y = y0 + y * one, .w = one, .h = one }, 0, if (theme.is_dark) t.surface else t.on);
+    }
+
+    const under = box.y + box.h + 14;
+    if (p.width(.medium, 13, code.name()) <= w - 20) {
+        p.writeMid(.medium, 13, w / 2, under, code.name(), t.on);
+    } else _ = p.writeFit(.medium, 13, 10, under, w - 20, code.name(), t.on);
+}
+
+fn share(_: usize) void {
+    if (open.target == 1) {
+        sharing = false;
+    } else {
+        sharing = true;
+        if (network.code.side == 0) network.share();
+    }
+    panels.draw();
 }
 
 fn paintAsk(p: Pen, w: f32) void {

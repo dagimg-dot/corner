@@ -18,6 +18,8 @@ pub const Network = struct {
     locked: bool,
     /// The saved connection's id; empty for a new network.
     saved: []const u8 = "",
+    /// A guest could join with a code: not a company network, not the old WEP.
+    shareable: bool = true,
 };
 
 pub const State = struct {
@@ -39,6 +41,26 @@ pub var state: State = .{};
 pub var joining: []const u8 = "";
 pub var failed: []const u8 = "";
 pub var problem: []const u8 = "";
+
+/// The QR code a guest joins the network in use with. It holds the password:
+/// `unshare` wipes it.
+pub const Code = struct {
+    /// More squares a side than the longest name and password need.
+    pub const MOST = 65;
+    side: usize = 0,
+    dark: [MOST * MOST]bool = undefined,
+    name_buf: [64]u8 = undefined,
+    name_len: usize = 0,
+
+    pub fn name(q: *const Code) []const u8 {
+        return q.name_buf[0..q.name_len];
+    }
+};
+pub var code: Code = .{};
+/// The last try to make one didn't work.
+pub var share_failed = false;
+/// Goes up with each `unshare`, so a code that comes too late is dropped.
+var shares: usize = 0;
 
 /// Called when any of it is different.
 pub var changed: *const fn () void = loop.nothing;
@@ -92,6 +114,9 @@ fn gotState(_: usize, ok: bool, out: []const u8) void {
     arena.deinit();
     arena = next;
     state = parsed;
+    // The code is for one network only.
+    const still = if (state.current()) |n| std.mem.eql(u8, n.name, code.name()) else false;
+    if (code.side > 0 and !still) unshare();
     changed();
 }
 
@@ -128,17 +153,18 @@ fn parse(a: std.mem.Allocator, out: []const u8) !State {
             const value = try field(a, &rest);
             if (std.mem.eql(u8, key, "connection.uuid")) uuid = value else try saved.put(a, value, uuid);
         } else if (std.mem.eql(u8, part, "@networks")) {
-            const n: Network = .{
+            var n: Network = .{
                 .used = std.mem.eql(u8, try field(a, &rest), "*"),
                 .signal = std.fmt.parseInt(u8, try field(a, &rest), 10) catch 0,
                 .mhz = std.fmt.parseInt(u32, std.mem.sliceTo(try field(a, &rest), ' '), 10) catch 0,
                 .speed = try field(a, &rest),
-                .locked = locked: {
-                    const security = try field(a, &rest);
-                    break :locked security.len > 0 and !std.mem.eql(u8, security, "--");
-                },
-                .name = try field(a, &rest),
+                .locked = false,
+                .name = "",
             };
+            const security = try field(a, &rest);
+            n.locked = security.len > 0 and !std.mem.eql(u8, security, "--");
+            n.shareable = std.mem.find(u8, security, "802.1X") == null and std.mem.find(u8, security, "WEP") == null;
+            n.name = try field(a, &rest);
             if (n.name.len == 0) continue;
 
             // One row for a network with several access points: the strongest.
@@ -191,6 +217,48 @@ fn joined(_: usize, ok: bool, out: []const u8) void {
     refresh();
 }
 
+/// Makes the code for the network in use; `changed` follows. The password goes
+/// from NetworkManager to qrencode inside wifi.sh and never comes here.
+pub fn share() void {
+    const n = state.current() orelse return;
+    unshare();
+    code.name_len = @min(n.name.len, code.name_buf.len);
+    @memcpy(code.name_buf[0..code.name_len], n.name[0..code.name_len]);
+    _ = job.runSecret(&.{ "sh", "-c", script, "wifi", "share" }, "", shared, shares);
+}
+
+pub fn unshare() void {
+    shares +%= 1;
+    share_failed = false;
+    if (code.side == 0) return;
+    std.crypto.secureZero(bool, &code.dark);
+    code.side = 0;
+}
+
+fn shared(asked: usize, ok: bool, out: []const u8) void {
+    if (asked != shares) return;
+    code.side = if (ok) readCode(out, &code.dark) orelse 0 else 0;
+    share_failed = code.side == 0;
+    // Half a code is still most of a password.
+    if (share_failed) std.crypto.secureZero(bool, &code.dark);
+    changed();
+}
+
+/// qrencode's picture in characters, two for a square and "##" for a dark one.
+/// Returns how many squares a side.
+fn readCode(out: []const u8, dark: *[Code.MOST * Code.MOST]bool) ?usize {
+    var lines = std.mem.tokenizeScalar(u8, out, '\n');
+    const side = (lines.peek() orelse return null).len / 2;
+    if (side < 21 or side > Code.MOST) return null;
+
+    var y: usize = 0;
+    while (lines.next()) |line| : (y += 1) {
+        if (y == side or line.len != 2 * side) return null;
+        for (0..side) |x| dark[y * side + x] = line[2 * x] == '#';
+    }
+    return if (y == side) side else null;
+}
+
 pub fn leave(n: Network) void {
     _ = job.run(&.{ "nmcli", "connection", "down", "uuid", n.saved }, "", done, 0);
 }
@@ -238,4 +306,35 @@ test "networks: escaped names, one row each, the used and the saved first" {
     try std.testing.expectEqualStrings("u-2", s.networks[1].saved);
     try std.testing.expectEqualStrings("Loud", s.networks[2].name);
     try std.testing.expect(s.networks[2].locked and !s.networks[3].locked);
+}
+
+test "which networks a guest can be given a code for" {
+    var a: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer a.deinit();
+    const s = try parse(a.allocator(),
+        \\@networks
+        \\ :90:5180 MHz:540 Mbit/s:WPA2 WPA3:Home
+        \\ :80:5180 MHz:540 Mbit/s:WPA2 802.1X:Office
+        \\ :70:2437 MHz:54 Mbit/s:WEP:Old
+        \\ :60:2437 MHz:54 Mbit/s::Open
+    );
+    for (s.networks, [_]bool{ true, false, false, true }) |n, wanted| try std.testing.expectEqual(wanted, n.shareable);
+}
+
+test "a code is read only when it is square" {
+    var dark: [Code.MOST * Code.MOST]bool = undefined;
+    // 22 rows of 21 squares, dark at both ends of each.
+    var picture: [22 * 43]u8 = @splat(' ');
+    for (0..22) |y| {
+        for ([_]usize{ 0, 1, 40, 41 }) |x| picture[y * 43 + x] = '#';
+        picture[y * 43 + 42] = '\n';
+    }
+    try std.testing.expectEqual(21, readCode(picture[0 .. 21 * 43], &dark).?);
+    try std.testing.expect(dark[0] and !dark[1] and dark[20] and dark[21]);
+
+    // A row short, a row too many, a row cut off, and nothing at all.
+    try std.testing.expectEqual(null, readCode(picture[0 .. 20 * 43], &dark));
+    try std.testing.expectEqual(null, readCode(&picture, &dark));
+    try std.testing.expectEqual(null, readCode(picture[0 .. 20 * 43 + 2], &dark));
+    try std.testing.expectEqual(null, readCode("", &dark));
 }

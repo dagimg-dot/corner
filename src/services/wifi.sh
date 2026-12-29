@@ -1,5 +1,6 @@
 # wifi.sh             prints whether Wi-Fi is on, the connection, the saved networks and those in range
 # wifi.sh join NAME   joins a new network; its password, if any, comes on stdin
+# wifi.sh share       prints a QR code that joins the network in use, drawn with "#"
 
 device=$(nmcli -t -f DEVICE,TYPE device | sed -n 's/:wifi$//p' | head -n 1)
 
@@ -19,6 +20,34 @@ if [ "$1" = join ]; then
         done
     fi
     exit $result
+fi
+
+# The password goes from NetworkManager to qrencode through pipes and the shell's
+# own memory: never into an argument, a variable of the environment or a file.
+if [ "$1" = share ]; then
+    uuid=$(nmcli -t -f UUID,TYPE,DEVICE connection show --active | sed -n "s/:802-11-wireless:$device\$//p")
+    [ -n "$uuid" ] || exit 1
+    get() { nmcli -e no -s -g "$1" connection show uuid "$uuid"; }
+    # The signs that mean something in the code's text.
+    escape() { sed 's/[\\;,:"]/\\&/g'; }
+
+    case $(get 802-11-wireless-security.key-mgmt) in
+    wpa-psk | sae) type=WPA ;;
+    '' | owe) type=nopass ;;
+    *) exit 1 ;;
+    esac
+
+    password=
+    if [ $type = WPA ]; then
+        password=$(get 802-11-wireless-security.psk | escape)
+        [ -n "$password" ] || exit 1
+    fi
+    name=$(get 802-11-wireless.ssid | escape)
+    hidden=
+    [ "$(get 802-11-wireless.hidden)" = yes ] && hidden='H:true;'
+
+    printf 'WIFI:T:%s;S:%s;P:%s;%s;' "$type" "$name" "$password" "$hidden" | qrencode -t ASCII -m 0 -o -
+    exit
 fi
 
 echo @radio
