@@ -2,6 +2,8 @@
 const std = @import("std");
 const surface = @import("draw").surface;
 const Pen = surface.Pen;
+const Color = @import("draw").canvas.Color;
+const Spring = @import("draw").spring.Spring;
 const controls = @import("ui").controls;
 const theme = @import("draw").theme;
 const clock = @import("services").clock;
@@ -13,13 +15,37 @@ const CELL: f32 = 46;
 const ROW: f32 = 42;
 const WEEKDAYS: f32 = 56;
 const GRID: f32 = WEEKDAYS + 18;
+/// How far a title moves while it fades.
+const TITLE_WAY: f32 = 10;
+/// Day 0 was a Thursday: this many days after a Monday.
+const MONDAY = 3;
 
-pub const panel: panels.Panel = .{ .w = 7 * CELL, .most = GRID + 6 * ROW + 10 + controls.CHOICES, .height = height, .paint = paint, .opened = opened };
+pub const panel: panels.Panel = .{ .w = 7 * CELL, .most = GRID + 6 * ROW + 10 + controls.CHOICES, .height = height, .paint = paint, .step = step, .grows = true, .opened = opened };
 
 const Leading = enum { gregorian, ethiopian };
 
-/// Months away from this one.
-var shift: i64 = 0;
+/// A month: `by` months after this one, in the calendar that leads.
+const Shown = struct { which: Leading, by: i64 };
+var shown: Shown = undefined;
+/// The one before, while its title fades out.
+var before: Shown = undefined;
+/// 0 shows the title of `before`, 1 the one of `shown`.
+var titles: Spring = .amount;
+
+// The weeks are one endless strip. Turning to another month rolls it there.
+/// Everything on it is counted from this Monday: counted from 1970, the last
+/// bit of a movement would be lost in rounding and never end.
+var monday: i64 = 0;
+/// The week at the top, and how many show.
+var top: Spring = .amount;
+var weeks: Spring = .amount;
+/// The first day of the month and the first one after it; the others are faint.
+var starts: Spring = DAYS;
+var ends: Spring = DAYS;
+/// Only says how faint a day is, so it may stop earlier. Years away, it has to.
+const DAYS: Spring = .{ .x = 0, .target = 0, .pull = 289, .brake = 34, .near = 0.02 };
+/// 0 when the Gregorian number is the large one, 1 when it's the Ethiopian.
+var swapped: Spring = .amount;
 
 /// The one that was chosen last, also before a restart.
 fn leading() Leading {
@@ -27,7 +53,15 @@ fn leading() Leading {
 }
 
 fn opened(_: panels.Kind) void {
-    shift = 0;
+    shown = .{ .which = leading(), .by = 0 };
+    before = shown;
+    titles.jump(1);
+    swapped.jump(swappedFor(shown.which));
+    const today = clock.now.day();
+    monday = today - @mod(today + MONDAY, 7);
+
+    aim();
+    for ([_]*Spring{ &top, &weeks, &starts, &ends }) |s| s.jump(s.target);
 }
 
 const Month = struct {
@@ -39,7 +73,7 @@ const Month = struct {
 
     /// Days of the week before the first one, from Monday.
     fn lead(m: Month) i64 {
-        return @mod(m.first + 3, 7); // day 0 was a Thursday
+        return @mod(m.first + MONDAY, 7);
     }
 
     fn weeks(m: Month) i64 {
@@ -80,64 +114,133 @@ fn month(which: Leading, today: i64, by: i64, title: []u8, subtitle: []u8) Month
     };
 }
 
-fn shownMonth(title: []u8, subtitle: []u8) Month {
-    return month(leading(), clock.now.day(), shift, title, subtitle);
+/// Where everything goes for the month that's shown.
+fn aim() void {
+    var a: [40]u8 = undefined;
+    var b: [60]u8 = undefined;
+    const m = month(shown.which, clock.now.day(), shown.by, &a, &b);
+
+    top.target = @floatFromInt(@divFloor(m.first - monday, 7));
+    weeks.target = @floatFromInt(m.weeks());
+    starts.target = @floatFromInt(m.first - monday);
+    ends.target = @floatFromInt(m.first - monday + m.len);
+}
+
+fn turnTo(next: Shown) void {
+    // The title that fades out starts from how visible it is.
+    titles.jump(panels.mixFor(panels.coming(titles.x)));
+    titles.target = 1;
+    before = shown;
+    shown = next;
+
+    swapped.target = swappedFor(next.which);
+    aim();
+    panels.draw();
+}
+
+fn swappedFor(which: Leading) f32 {
+    return if (which == .ethiopian) 1 else 0;
+}
+
+fn step(dt: f32) bool {
+    var moving = false;
+    for ([_]*Spring{ &top, &weeks, &starts, &ends, &swapped, &titles }) |s| if (s.step(dt)) {
+        moving = true;
+    };
+    return moving;
 }
 
 fn height() f32 {
-    var a: [40]u8 = undefined;
-    var b: [60]u8 = undefined;
-    return GRID + @as(f32, @floatFromInt(shownMonth(&a, &b).weeks())) * ROW + 10 + controls.CHOICES;
+    aim(); // the day may have changed
+    return GRID + weeks.x * ROW + 10 + controls.CHOICES;
 }
 
 fn paint(p: Pen) void {
     const t = theme.now();
-    const today = clock.now.day();
-    var a: [40]u8 = undefined;
-    var b: [60]u8 = undefined;
-    const m = shownMonth(&a, &b);
-    const first = leading();
-
-    _ = p.write(.semibold, 17, 6, 12, m.title, t.on);
-    _ = p.write(.text, 12.5, 6, 33, m.subtitle, t.secondary);
-    controls.iconButton(p, .chevron_left, 18, 32, panel.w - 52, 20, t.on, turn, 0);
-    controls.iconButton(p, .chevron_right, 18, 32, panel.w - 18, 20, t.on, turn, 1);
+    paintTitles(p);
+    controls.iconButton(p, .chevron_up, 18, 32, panel.w - 52, 20, t.on, turn, 0);
+    controls.iconButton(p, .chevron_down, 18, 32, panel.w - 18, 20, t.on, turn, 1);
 
     for ([_][]const u8{ "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }, 0..) |name, i| {
         p.writeMid(.text, 12, (@as(f32, @floatFromInt(i)) + 0.5) * CELL, WEEKDAYS + 6, name, t.muted);
     }
+    paintWeeks(p);
+    controls.choicesAt(p.at(0, GRID + weeks.x * ROW + 10), panel.w, &.{ "Gregorian", "Ethiopian" }, swapped.x, t.raised, lead);
+}
 
-    const weeks = m.weeks();
-    var i: i64 = 0;
-    while (i < weeks * 7) : (i += 1) {
-        const day = m.first - m.lead() + i;
-        const x = @as(f32, @floatFromInt(@mod(i, 7))) * CELL;
-        const y = GRID + @as(f32, @floatFromInt(@divFloor(i, 7))) * ROW;
-        const is_today = day == today;
-        const seen: f32 = if (day >= m.first and day < m.first + m.len) 1 else 0.38;
-        if (is_today) p.box(.{ .x = x + 1, .y = y, .w = CELL - 2, .h = ROW }, 5, t.primary.alpha(seen));
+/// The month's name; a new one follows the weeks up or down.
+fn paintTitles(p: Pen) void {
+    const fade = p.cv.fade;
+    defer p.cv.fade = fade;
+    const way: f32 = if (starts.target >= starts.x) TITLE_WAY else -TITLE_WAY;
 
-        const greg = dates.fromDay(day).d;
-        const eth = dates.toEthiopian(day).d;
-        const big, const small = if (first == .gregorian) .{ greg, eth } else .{ eth, greg };
-        var buf: [4]u8 = undefined;
-        p.writeMid(.medium, 14, x + CELL / 2, y + 15, std.fmt.bufPrint(&buf, "{d}", .{big}) catch "", (if (is_today) t.on_primary else t.on).alpha(seen));
-        p.writeMid(.text, 10.5, x + CELL / 2, y + 31, std.fmt.bufPrint(&buf, "{d}", .{small}) catch "", (if (is_today) t.on_primary else t.secondary).alpha(seen));
+    p.cv.fade = fade * panels.going(titles.x);
+    if (p.cv.fade > 0) paintTitle(p.at(0, -way * titles.x), before);
+    p.cv.fade = fade * panels.coming(titles.x);
+    paintTitle(p.at(0, way * (1 - titles.x)), shown);
+}
+
+fn paintTitle(p: Pen, which: Shown) void {
+    const t = theme.now();
+    var a: [40]u8 = undefined;
+    var b: [60]u8 = undefined;
+    const m = month(which.which, clock.now.day(), which.by, &a, &b);
+    _ = p.write(.semibold, 17, 6, 12, m.title, t.on);
+    _ = p.write(.text, 12.5, 6, 33, m.subtitle, t.secondary);
+}
+
+/// The part of the endless strip of weeks that shows now.
+fn paintWeeks(p: Pen) void {
+    const t = theme.now();
+    const today = clock.now.day();
+    const clipped = p.clip(.{ .x = 0, .y = GRID, .w = panel.w, .h = weeks.x * ROW });
+    defer p.unclip(clipped);
+
+    // By whole pixels, so that the numbers in a square move together.
+    const gone = @round(top.x * ROW * p.s) / p.s;
+    var week: i64 = @intFromFloat(@floor(top.x));
+    while (@as(f32, @floatFromInt(week)) < top.x + weeks.x) : (week += 1) {
+        const y = GRID + @as(f32, @floatFromInt(week)) * ROW - gone;
+
+        for (0..7) |i| {
+            const day = monday + week * 7 + @as(i64, @intCast(i));
+            const x = @as(f32, @floatFromInt(i)) * CELL;
+            const seen = 0.38 + 0.62 * inside(day);
+            const is_today = day == today;
+            if (is_today) p.box(.{ .x = x + 1, .y = y, .w = CELL - 2, .h = ROW }, 5, t.primary.alpha(seen));
+
+            const big = if (is_today) t.on_primary else t.on;
+            const small = if (is_today) t.on_primary else t.secondary;
+            // They pass each other side by side.
+            const aside = @sin(std.math.pi * swapped.x) * 10;
+            number(p, x + CELL / 2 - aside, y, dates.fromDay(day).d, 1 - swapped.x, big.alpha(seen), small.alpha(seen));
+            number(p, x + CELL / 2 + aside, y, dates.toEthiopian(day).d, swapped.x, big.alpha(seen), small.alpha(seen));
+        }
     }
+}
 
-    const y = GRID + @as(f32, @floatFromInt(weeks)) * ROW + 10;
-    controls.choices(p.at(0, y), panel.w, &.{ "Gregorian", "Ethiopian" }, @backingInt(first), t.raised, lead);
+/// How much `day` belongs to the month, from 0 to 1.
+fn inside(day: i64) f32 {
+    const d: f32 = @floatFromInt(day - monday);
+    return std.math.clamp(@min(d + 1 - starts.x, ends.x - d), 0, 1);
+}
+
+/// A day's number in one calendar: `leads` is 1 for the large one on top and 0
+/// for the small one below.
+fn number(p: Pen, x: f32, y: f32, value: i64, leads: f32, big: Color, small: Color) void {
+    var buf: [4]u8 = undefined;
+    const size = @round((10.5 + 3.5 * leads) * 2) / 2; // few sizes, as each is kept
+    p.writeMid(if (leads > 0.5) .medium else .text, size, x, y + 31 - 16 * leads, std.fmt.bufPrint(&buf, "{d}", .{value}) catch "", small.mix(big, leads));
 }
 
 fn turn(forward: usize) void {
-    shift += if (forward == 1) 1 else -1;
-    panels.draw();
+    turnTo(.{ .which = shown.which, .by = shown.by + @as(i64, if (forward == 1) 1 else -1) });
 }
 
 fn lead(which: usize) void {
-    state.set("calendar", if (which == 0) "gregorian" else "ethiopian");
-    shift = 0;
-    panels.draw();
+    const next: Leading = if (which == 0) .gregorian else .ethiopian;
+    state.set("calendar", @tagName(next));
+    turnTo(.{ .which = next, .by = 0 });
 }
 
 test "months in both calendars" {
@@ -164,4 +267,18 @@ test "months in both calendars" {
     try std.testing.expectEqual(6, pagume.len);
 
     try std.testing.expectEqualStrings("January 2027", month(.gregorian, today, 1, &a, &b).title);
+}
+
+test "turning to any month comes to rest, with its first week on top" {
+    clock.now.minute = 20816 * 24 * 60; // 2026-12-29
+    clock.now.tm.gmtoff = 0;
+    opened(.calendar);
+
+    for ([_]i64{ 1, 5, -30, 200 }) |by| {
+        turnTo(.{ .which = .ethiopian, .by = by });
+        var n: usize = 0;
+        while (step(1.0 / 120.0)) : (n += 1) try std.testing.expect(n < 400);
+        try std.testing.expect(inside(monday + @as(i64, @intFromFloat(starts.x))) == 1);
+        try std.testing.expect(starts.x >= top.x * 7 and starts.x < top.x * 7 + 7);
+    }
 }

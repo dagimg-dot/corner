@@ -56,6 +56,7 @@ pub const Icon = enum {
     chevron_down,
     chevron_left,
     chevron_right,
+    chevron_up,
     coffee,
     contrast,
     cpu,
@@ -135,6 +136,9 @@ const drawings: std.enums.EnumArray(Icon, []const Part) = .init(.{
     },
     .chevron_right = &.{
         .{ .line, .{ .path = "M9.25 6.5L14.75 12L9.25 17.5" } },
+    },
+    .chevron_up = &.{
+        .{ .line, .{ .path = "M6.5 14.75L12 9.25L17.5 14.75" } },
     },
     .coffee = &.{
         .{ .body, .{ .path = "M3.75 9.25H16.25V15.25A4.5 4.5 0 0 1 11.75 19.75H8.25A4.5 4.5 0 0 1 3.75 15.25Z" } },

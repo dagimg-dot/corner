@@ -51,16 +51,24 @@ pub const CHOICES: f32 = 38;
 /// A few words side by side of which one is chosen, `w` wide with the top left
 /// at the pen. A click gets the number of the word.
 pub fn choices(p: Pen, w: f32, words: []const []const u8, chosen: ?usize, back: Color, click: *const fn (usize) void) void {
+    choicesAt(p, w, words, if (chosen) |i| @floatFromInt(i) else null, back, click);
+}
+
+/// The same while the choice is on its way from one word to another: 0.5 is
+/// halfway between the first two.
+pub fn choicesAt(p: Pen, w: f32, words: []const []const u8, at: ?f32, back: Color, click: *const fn (usize) void) void {
     const t = theme.now();
     p.box(.{ .x = 0, .y = 0, .w = w, .h = CHOICES }, 5, back);
 
     const n: f32 = @floatFromInt(words.len);
     const each = (w - 6 - 2 * (n - 1)) / n;
+    if (at) |x| p.box(.{ .x = 3 + x * (each + 2), .y = 3, .w = each, .h = CHOICES - 6 }, 3, t.hover);
+
     for (words, 0..) |word, i| {
         const r: Rect = .{ .x = 3 + @as(f32, @floatFromInt(i)) * (each + 2), .y = 3, .w = each, .h = CHOICES - 6 };
         const over = p.hit(r, .{ .click = click, .arg = i });
-        if (chosen == i) p.box(r, 3, t.hover);
-        p.writeMid(.medium, 13, r.x + each / 2, r.y + r.h / 2, word, if (chosen == i or over) t.on else t.muted);
+        const chosen = if (at) |x| @max(1 - @abs(x - @as(f32, @floatFromInt(i))), 0) else 0;
+        p.writeMid(.medium, 13, r.x + each / 2, r.y + r.h / 2, word, if (over) t.on else t.muted.mix(t.on, chosen));
     }
 }
 
