@@ -290,17 +290,17 @@ const Bar = struct {
                 paintMeters(p, x + PAD);
             },
             .bluetooth => {
-                self.item(p, x, w, .{ .click = opener(.quick), .right = opener(.bluetooth) });
+                self.item(p, x, w, .{ .click = opener(.bluetooth), .right = opener(.quick) });
                 p.icon(.bluetooth, ICON, middle, MID, if (bluetooth.connected()) t.primary else t.on);
             },
             .wifi => {
-                self.item(p, x, w, .{ .click = opener(.quick), .right = opener(.wifi) });
+                self.item(p, x, w, .{ .click = opener(.wifi), .right = opener(.quick) });
                 const signal = network.signal orelse 0;
                 const icon: Icon = if (network.signal == null) .wifi_off else if (signal < 0.35) .wifi_1 else if (signal < 0.65) .wifi_2 else .wifi;
                 p.icon(icon, ICON, middle, MID, if (network.signal == null) t.muted else t.on);
             },
             .sound => {
-                self.item(p, x, w, .{ .click = opener(.quick), .right = opener(.sound) });
+                self.item(p, x, w, .{ .click = opener(.sound), .right = opener(.quick) });
                 const sound = volume.state;
                 const icon: Icon = if (sound.muted) .volume_off else if (sound.level < 0.01) .volume_none else if (sound.level < 0.5) .volume_low else .volume;
                 p.icon(icon, ICON, middle, MID, if (sound.muted) t.muted else t.on);
@@ -351,7 +351,7 @@ const Bar = struct {
     fn scroll(s: *Surface, amount: f32) void {
         const self = of(s);
         const hovered = s.hovered orelse return;
-        if (hovered.right != opener(.sound)) return;
+        if (hovered.click != opener(.sound)) return;
 
         self.scrolled += amount;
         while (@abs(self.scrolled) >= SCROLL_STEP) {

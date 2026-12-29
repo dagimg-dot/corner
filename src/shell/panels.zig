@@ -198,6 +198,11 @@ fn place(middle: f32, w: f32, screen: f32) f32 {
     return @round(std.math.clamp(middle - w / 2, bar.GAP, @max(screen - bar.GAP - w, bar.GAP)));
 }
 
+/// What is open turned into another kind by itself, for the next click on the bar.
+pub fn became(kind: Kind) void {
+    if (now) |*n| n.kind = kind;
+}
+
 pub fn close() void {
     const n = &(now orelse return);
     n.closing = true;

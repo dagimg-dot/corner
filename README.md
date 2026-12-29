@@ -13,7 +13,7 @@ A desktop shell for niri, drawn by hand in Zig: no toolkit, no Qt, no GTK.
 
 One slim bar per screen, floating with the same gap and corners as the windows. As built it has time, both dates and music on the left, workspaces in the middle, and the background apps, CPU, memory, Bluetooth, Wi-Fi, sound, battery and messages on the right. The corners and the first theme, Sky and ember, are from `rando/shell-design`.
 
-Clicking a piece opens its panel: calendar, music, quick settings, processor and memory, or messages. Clicking another piece moves and reshapes the open one into it. Click elsewhere or press Esc to close it. In the quick panel the Wi-Fi, Bluetooth and sound cards grow into their details. Right-click works on music (pause), Bluetooth, Wi-Fi and sound (their details) and the bell (Do not disturb). Scrolling over the speaker changes the volume.
+Clicking a piece opens its panel: calendar, music, quick settings, processor and memory, or messages. Clicking another piece moves and reshapes the open one into it. Click elsewhere or press Esc to close it. The battery opens the quick panel, where the Wi-Fi, Bluetooth and sound cards grow into their details; their own pieces go straight there. Right-click works on music (pause), Bluetooth, Wi-Fi and sound (the quick panel) and the bell (Do not disturb). Scrolling over the speaker changes the volume.
 
 Messages pop up at the top right in the colour of their app, one card per person. The shell follows the system's light or dark setting.
 

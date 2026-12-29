@@ -275,9 +275,12 @@ pub const Surface = struct {
         return a.r.x + a.r.w / 2;
     }
 
-    /// The middle of the part that opens `click`, for a panel to hang under.
+    /// The middle of the part that opens `click`, for a panel to hang under. One
+    /// that does it with a right click only counts when no other does.
     pub fn middleOf(self: *const Surface, click: *const fn (usize) void) ?f32 {
-        for (self.areas[0..self.area_count]) |a| if (a.hit.click == click or a.hit.right == click) return a.r.x + a.r.w / 2;
+        const areas = self.areas[0..self.area_count];
+        for (areas) |a| if (a.hit.click == click) return a.r.x + a.r.w / 2;
+        for (areas) |a| if (a.hit.right == click) return a.r.x + a.r.w / 2;
         return null;
     }
 };

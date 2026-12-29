@@ -81,7 +81,7 @@ fn opened(kind: panels.Kind) void {
     network.refresh();
     bluetooth.refresh();
 
-    // From a right click in the bar: straight to the details.
+    // From its own piece of the bar: straight to the details.
     openCard(cardOf(kind) orelse return);
     grown.jump(1);
 }
@@ -118,6 +118,9 @@ fn openCard(c: Card) void {
 fn toggleCard(arg: usize) void {
     const c: Card = @fromBackingInt(@intCast(arg));
     if (page == c and grown.target == 1) grown.target = 0 else openCard(c);
+    panels.became(if (grown.target == 0) .quick else switch (c) {
+        inline else => |k| @field(panels.Kind, @tagName(k)),
+    });
     panels.draw();
 }
 
