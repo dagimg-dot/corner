@@ -1,0 +1,14 @@
+[Unit]
+Description=Corner, the desktop shell
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/corner
+Restart=on-failure
+# The lock screen is started by the shell. It has to outlive it: without it the
+# screen stays locked with nowhere to type the password.
+KillMode=process
+
+[Install]
+WantedBy=graphical-session.target
