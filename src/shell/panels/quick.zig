@@ -22,6 +22,8 @@ const messages = @import("services").messages;
 const bar = @import("../bar.zig");
 const panels = @import("../panels.zig");
 
+const wifi_page = @import("wifi.zig");
+
 /// The details of one card.
 pub const Page = struct {
     opened: *const fn () void,
@@ -32,7 +34,7 @@ pub const Page = struct {
 };
 
 const pages = std.enums.directEnumArray(Card, Page, 0, .{
-    .wifi = @import("wifi.zig").page,
+    .wifi = wifi_page.page,
     .bluetooth = @import("bluetooth.zig").page,
     .sound = @import("sound.zig").page,
 });
@@ -57,7 +59,7 @@ pub const panel: panels.Panel = .{
     .grows = true,
     .opened = opened,
     .turned = turned,
-    .closed = @import("wifi.zig").forget,
+    .closed = wifi_page.forget,
     .scroll = scroll,
     .key = key,
     .second = second,
@@ -162,6 +164,7 @@ fn step(dt: f32) bool {
     const mixing = mix.step(dt);
     if (!growing and grown.x == 0) page = null;
     if (!mixing) leaving = null;
+    if (page != .wifi and leaving != .wifi) wifi_page.forget(); // a password that was being typed
     return growing or resizing or mixing;
 }
 
