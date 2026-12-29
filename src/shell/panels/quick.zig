@@ -70,11 +70,18 @@ var grown: Spring = .amount;
 /// The height of the details.
 var tall: Spring = .{ .x = 0, .target = 0, .pull = 289, .brake = 34, .near = 0.3 };
 var place: controls.Scroll = .{};
+/// The card that was open before, while it fades into this one, with its list and height.
+var leaving: ?Card = null;
+var left_place: controls.Scroll = .{};
+var left_tall: f32 = 0;
+/// 0 shows `leaving`, 1 the page.
+var mix: Spring = .amount;
 var brightness: ?f32 = null;
 var ticks: u8 = 0;
 
 fn opened(kind: panels.Kind) void {
     page = null;
+    leaving = null;
     grown.jump(0);
     ticks = 0;
     brightness = machine.brightness();
@@ -87,7 +94,19 @@ fn opened(kind: panels.Kind) void {
 }
 
 fn turned(kind: panels.Kind) void {
-    if (cardOf(kind)) |card| openCard(card) else grown.target = 0;
+    const card = cardOf(kind) orelse {
+        grown.target = 0;
+        return;
+    };
+    if (page) |old| if (old != card) {
+        // It fades on from how visible it is: it may still be coming itself.
+        mix.jump(panels.mixFor(if (leaving == null) 1 else panels.coming(mix.x)));
+        mix.target = 1;
+        leaving = old;
+        left_place = place;
+        left_tall = tall.x;
+    };
+    openCard(card);
 }
 
 fn cardOf(kind: panels.Kind) ?Card {
@@ -140,8 +159,10 @@ fn key(k: Key) bool {
 fn step(dt: f32) bool {
     const growing = grown.step(dt);
     const resizing = tall.step(dt);
+    const mixing = mix.step(dt);
     if (!growing and grown.x == 0) page = null;
-    return growing or resizing;
+    if (!mixing) leaving = null;
+    return growing or resizing or mixing;
 }
 
 // ---- how much room everything has ----
@@ -172,12 +193,51 @@ fn height() f32 {
     if (page) |c| if (grown.target == 1) {
         tall.target = wanted(c);
     };
+    const to = cardsHeight();
+    const old = leaving orelse return to;
+
+    // The sound card starts with a lower row than the others.
+    const new = page;
+    defer page = new;
+    page = old;
+    const from = cardsHeight();
+    return from + (to - from) * mix.x;
+}
+
+fn cardsHeight() f32 {
     return (HEAD + GAP + LEVEL) * rest(&.{}) + pairHeight(&.{ .wifi, .bluetooth }) + 2 * pairHeight(&.{}) + soundHeight();
 }
 
 // ---- drawing ----
 
 fn paint(p: Pen) void {
+    const old = leaving orelse return paintCards(p);
+    const fade = p.cv.fade;
+    defer p.cv.fade = fade;
+    const r: surface.Rect = .{ .x = 0, .y = 0, .w = INNER, .h = height() };
+    p.box(r, 5, theme.now().raised.alpha(grown.x)); // both stand on this
+    const before = p.clip(r);
+    defer p.unclip(before);
+
+    // Each at its own height, so neither gets a scrollbar on the way.
+    const between = tall.x;
+    defer tall.x = between;
+    const new = page;
+    page = old;
+    tall.x = left_tall;
+    std.mem.swap(controls.Scroll, &place, &left_place);
+    p.cv.fade = fade * panels.going(mix.x);
+    if (p.cv.fade > 0) paintCards(p);
+    p.on.area_count = 0; // it takes no clicks any more
+
+    page = new;
+    tall.x = tall.target;
+    std.mem.swap(controls.Scroll, &place, &left_place);
+    p.cv.fade = fade * panels.coming(mix.x);
+    paintCards(p);
+}
+
+fn paintCards(p: Pen) void {
     const fade = p.cv.fade;
     const keep = rest(&.{});
     var y: f32 = 0;

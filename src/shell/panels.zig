@@ -325,16 +325,16 @@ fn aim(n: *Open) void {
 }
 
 /// How visible the two are at `mix`: one is nearly gone before the other comes.
-fn going(mix: f32) f32 {
+pub fn going(mix: f32) f32 {
     return std.math.clamp(1 - 2.5 * mix, 0, 1);
 }
 
-fn coming(mix: f32) f32 {
+pub fn coming(mix: f32) f32 {
     return std.math.clamp((mix - 0.25) / 0.75, 0, 1);
 }
 
 /// Where what is `visible` now starts to go.
-fn mixFor(visible: f32) f32 {
+pub fn mixFor(visible: f32) f32 {
     return (1 - visible) / 2.5;
 }
 
