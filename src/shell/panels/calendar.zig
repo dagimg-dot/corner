@@ -4,6 +4,7 @@ const surface = @import("draw").surface;
 const Pen = surface.Pen;
 const Color = @import("draw").canvas.Color;
 const Spring = @import("draw").spring.Spring;
+const card = @import("ui").card;
 const controls = @import("ui").controls;
 const theme = @import("draw").theme;
 const clock = @import("services").clock;
@@ -13,19 +14,21 @@ const panels = @import("../panels.zig");
 
 const CELL: f32 = 46;
 const ROW: f32 = 42;
-/// The middle of the first year's bar, and how far below it the other one is.
-const YEARS: f32 = 58;
-const YEAR: f32 = 18;
-/// The year and the percentage each have this much beside the bar.
-const BESIDE: f32 = 41;
-const WEEKDAYS: f32 = 100;
+const WEEKDAYS: f32 = 56;
 const GRID: f32 = WEEKDAYS + 18;
+/// Between the boxes below the weeks.
+const GAP: f32 = 8;
+const HALF: f32 = (7 * CELL - GAP) / 2;
+const BAR: f32 = 4;
+const CARD: f32 = card.PAD + card.LINE + card.PAD + BAR + card.PAD;
+/// From the last week to the end.
+const BELOW: f32 = 12 + CARD + GAP + controls.CHOICES;
 /// How far a title moves while it fades.
 const TITLE_WAY: f32 = 10;
 /// Day 0 was a Thursday: this many days after a Monday.
 const MONDAY = 3;
 
-pub const panel: panels.Panel = .{ .w = 7 * CELL, .most = GRID + 6 * ROW + 12 + controls.CHOICES, .height = height, .paint = paint, .step = step, .grows = true, .opened = opened };
+pub const panel: panels.Panel = .{ .w = 7 * CELL, .most = GRID + 6 * ROW + BELOW, .height = height, .paint = paint, .step = step, .grows = true, .opened = opened };
 
 const Leading = enum { gregorian, ethiopian };
 
@@ -157,13 +160,12 @@ fn step(dt: f32) bool {
 
 fn height() f32 {
     aim(); // the day may have changed
-    return GRID + weeks.x * ROW + 12 + controls.CHOICES;
+    return GRID + weeks.x * ROW + BELOW;
 }
 
 fn paint(p: Pen) void {
     const t = theme.now();
     paintTitles(p);
-    paintYears(p);
     controls.iconButton(p, .chevron_up, 18, 32, panel.w - 1.5 * CELL, 20, t.on, turn, 0);
     controls.iconButton(p, .chevron_down, 18, 32, panel.w - 0.5 * CELL, 20, t.on, turn, 1);
 
@@ -171,7 +173,10 @@ fn paint(p: Pen) void {
         p.writeMid(.text, 12, (@as(f32, @floatFromInt(i)) + 0.5) * CELL, WEEKDAYS + 6, name, t.muted);
     }
     paintWeeks(p);
-    controls.choices(p.at(0, GRID + weeks.x * ROW + 12), panel.w, &.{ "Gregorian", "Ethiopian" }, &.{}, swapped.x, t.raised, lead);
+
+    const years = GRID + weeks.x * ROW + 12;
+    paintYears(p.at(0, years));
+    controls.choices(p.at(0, years + CARD + GAP), panel.w, &.{ "Gregorian", "Ethiopian" }, &.{}, swapped.x, t.raised, lead);
 }
 
 /// The month's name; a new one follows the weeks up or down.
@@ -208,32 +213,27 @@ const Year = struct {
     }
 };
 
-/// How far this year is in both calendars, the leading one on top.
+/// How far this year is, in a card for each calendar over its half of the switch.
 fn paintYears(p: Pen) void {
     const t = theme.now();
     const today = clock.now.day();
-    const gregorian: Year = .of(.gregorian, today);
-    const ethiopian: Year = .of(.ethiopian, today);
-
-    paintYear(p.at(0, YEARS), gregorian, ethiopian, t.on);
-    paintYear(p.at(0, YEARS + YEAR), ethiopian, gregorian, t.secondary);
+    paintYear(p, .of(.gregorian, today), t.on.mix(t.secondary, swapped.x));
+    paintYear(p.at(HALF + GAP, 0), .of(.ethiopian, today), t.secondary.mix(t.on, swapped.x));
 }
 
-/// One bar, on its way from `from` to `to` while the calendars swap. The words
-/// change halfway, when they can't be seen.
-fn paintYear(p: Pen, from: Year, to: Year, col: Color) void {
-    const t = theme.now();
-    const w = panel.w - 2 * BESIDE;
-    const share = from.share + (to.share - from.share) * swapped.x;
-    p.box(.{ .x = BESIDE, .y = -2, .w = w, .h = 4 }, 2, t.hover);
-    p.box(.{ .x = BESIDE, .y = -2, .w = w * std.math.clamp(share, 0, 1), .h = 4 }, 2, col);
+fn paintYear(p: Pen, year: Year, col: Color) void {
+    const w = HALF - 2 * card.PAD;
+    var a: [24]u8 = undefined;
+    var b: [8]u8 = undefined;
+    card.box(p, HALF, CARD);
 
-    const shows = if (swapped.x < 0.5) from else to;
-    const words = t.muted.alpha(@min(@abs(2 * swapped.x - 1), 1));
-    var buf: [24]u8 = undefined;
-    _ = p.write(.text, 12, 0, 0, std.fmt.bufPrint(&buf, "{d}", .{shows.y}) catch "", words);
     // Rounded down: 100% is only for the last day.
-    p.writeEnd(.text, 12, panel.w, 0, std.fmt.bufPrint(&buf, "{d}%", .{@as(u8, @intFromFloat(shows.share * 100))}) catch "", words);
+    const percent: u8 = @intFromFloat(year.share * 100);
+    card.title(p, w, std.fmt.bufPrint(&a, "{d}", .{year.y}) catch "", std.fmt.bufPrint(&b, "{d}%", .{percent}) catch "");
+
+    const y = CARD - card.PAD - BAR;
+    p.box(.{ .x = card.PAD, .y = y, .w = w, .h = BAR }, BAR / 2, card.empty());
+    p.box(.{ .x = card.PAD, .y = y, .w = w * year.share, .h = BAR }, BAR / 2, col);
 }
 
 /// The part of the endless strip of weeks that shows now.
