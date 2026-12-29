@@ -77,9 +77,9 @@ fn paint(p: Pen) void {
     p.writeMidFit(.semibold, 16, mid, NAMES, WIDTH, player.title.text(), t.on);
     p.writeMidFit(.text, 13, mid, NAMES + 24, WIDTH, player.artist.text(), t.muted);
 
-    controls.iconButton(p, .previous, 20, 40, mid - 52, BUTTONS, t.on, controls.previous, 0);
-    controls.iconButton(p, if (player.status == .playing) .pause else .play, 28, 48, mid, BUTTONS, t.on, controls.playPause, 0);
-    controls.iconButton(p, .next, 20, 40, mid + 52, BUTTONS, t.on, controls.next, 0);
+    controls.iconButton(p, .previous, 20, 40, mid - 52, BUTTONS, t.on, mpris.previous, 0);
+    controls.iconButton(p, if (player.status == .playing) .pause else .play, 28, 48, mid, BUTTONS, t.on, mpris.playPause, 0);
+    controls.iconButton(p, .next, 20, 40, mid + 52, BUTTONS, t.on, mpris.next, 0);
 }
 
 fn seek(_: usize, to: f32, done: bool) void {

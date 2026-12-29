@@ -14,7 +14,6 @@ const Message = messages.Message;
 const mpris = @import("services").mpris;
 const clock = @import("services").clock;
 const Spring = @import("draw").spring.Spring;
-const controls = @import("ui").controls;
 
 const gpa = std.heap.c_allocator;
 
@@ -249,7 +248,7 @@ pub fn draw(p: Pen, m: *Message, h: f32, o: Options) void {
     if (m.music) {
         const playing = if (mpris.current()) |q| q.status == .playing and messages.names(m, q) else false;
         var x = PADDING;
-        for ([_]text.Icon{ .previous, if (playing) .pause else .play, .next }, [_]*const fn (usize) void{ controls.previous, controls.playPause, controls.next }, 0..) |which, click, i| {
+        for ([_]text.Icon{ .previous, if (playing) .pause else .play, .next }, [_]*const fn (usize) void{ mpris.previous, mpris.playPause, mpris.next }, 0..) |which, click, i| {
             const r: Rect = .{ .x = x, .y = y, .w = 34, .h = BUTTON };
             drawButton(p, r, i == 1, c, click, id);
             p.icon(which, 16, r.x + r.w / 2, r.y + r.h / 2, if (i == 1) c.on_accent else c.text);

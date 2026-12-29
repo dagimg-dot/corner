@@ -15,13 +15,14 @@ const protocols = [_][]const u8{
 };
 
 /// The folders of `src`, and what each may use. An import that isn't here
-/// doesn't compile, so the services can't draw and the lock can't break with a panel.
+/// doesn't compile, so the services can't draw, the pieces in `ui` work with
+/// whatever they're given, and the lock can't break with a panel.
 const Layer = enum { platform, draw, services, ui, shell, lock };
 const uses = std.enums.directEnumArray(Layer, []const Layer, 0, .{
     .platform = &.{},
     .draw = &.{.platform},
     .services = &.{ .platform, .draw },
-    .ui = &.{ .platform, .draw, .services },
+    .ui = &.{ .platform, .draw },
     .shell = &.{ .platform, .draw, .services, .ui },
     .lock = &.{ .platform, .draw, .services },
 });

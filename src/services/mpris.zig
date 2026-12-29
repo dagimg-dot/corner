@@ -218,8 +218,18 @@ pub fn current() ?*Player {
     return best;
 }
 
-/// Tells the current player to PlayPause, Next or Previous.
-pub fn command(method: [*:0]const u8) void {
+// For the buttons of the current player.
+pub fn previous(_: usize) void {
+    command("Previous");
+}
+pub fn playPause(_: usize) void {
+    command("PlayPause");
+}
+pub fn next(_: usize) void {
+    command("Next");
+}
+
+fn command(method: [*:0]const u8) void {
     const p = current() orelse return;
     _ = dbus.sd_bus_call_method_async(dbus.session orelse return, null, &p.owner.buf, PATH, PLAYER, method, null, null, null);
 }

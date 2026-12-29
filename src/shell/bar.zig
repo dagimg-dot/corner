@@ -26,7 +26,6 @@ const machine = @import("services").machine;
 const volume = @import("services").volume;
 const network = @import("services").network;
 const bluetooth = @import("services").bluetooth;
-const controls = @import("ui").controls;
 const panels = @import("panels.zig");
 const apps = @import("panels/tray.zig");
 const tray = @import("services").tray;
@@ -350,7 +349,7 @@ const Bar = struct {
                 paintClock(p, x + PAD);
             },
             .music => {
-                self.item(p, x, w, .{ .click = opener(.music), .right = controls.playPause });
+                self.item(p, x, w, .{ .click = opener(.music), .right = mpris.playPause });
                 const player = mpris.current() orelse return;
                 paintRecord(p, x + PAD, player, &self.cover);
                 _ = p.writeFit(.text, TEXT, x + PAD + RECORD + RECORD_GAP, MID, MUSIC_MAX, song(&buf) orelse "", if (player.status == .playing) t.on else t.muted);

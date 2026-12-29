@@ -6,7 +6,6 @@ const Rect = surface.Rect;
 const text = @import("draw").text;
 const theme = @import("draw").theme;
 const Color = @import("draw").canvas.Color;
-const mpris = @import("services").mpris;
 
 const KNOB = surface.KNOB;
 
@@ -89,17 +88,6 @@ pub fn toggle(p: Pen, right: f32, cy: f32, on: bool, click: *const fn (usize) vo
     const fill = if (on) t.primary else t.muted.alpha(0.35);
     p.box(r, 5, if (over) fill.mix(t.on, 0.15) else fill);
     p.box(.{ .x = if (on) right - 17 else r.x + 3, .y = cy - 7, .w = 14, .h = 14 }, 3, if (on) t.on_primary else t.on);
-}
-
-// What the buttons of a player do.
-pub fn previous(_: usize) void {
-    mpris.command("Previous");
-}
-pub fn playPause(_: usize) void {
-    mpris.command("PlayPause");
-}
-pub fn next(_: usize) void {
-    mpris.command("Next");
 }
 
 /// Something taller than its place, moved by the wheel or two fingers.

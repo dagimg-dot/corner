@@ -47,12 +47,12 @@ src/
 ├── platform/   Wayland, the bus, the event loop, programs, settings
 ├── draw/       shapes, text, pictures, colours, movement, surfaces
 ├── services/   what goes on in the system; keeps state, never draws
-├── ui/         pieces shared by parts of the shell
+├── ui/         buttons, sliders, rows: pieces that know nothing of what they show
 ├── shell/      bar, popups, power menu, wallpaper, messages/, panels/
 └── lock/       the lock screen
 ```
 
-Each folder is a Zig module that only sees the ones above it, and `lock` never sees `ui` or `shell`. `build.zig` lists who may use what; anything else doesn't compile.
+Each folder is a Zig module that only sees the ones above it, `ui` never sees `services`, and `lock` never sees `ui` or `shell`. `build.zig` lists who may use what; anything else doesn't compile.
 
 A new panel is a file in `shell/panels/` and its name in `shell/panels.zig`. A new piece of the bar is a name in `platform/config.zig`, and its width and drawing in `shell/bar.zig`. A new service is a file in `services/`, its name in `services/root.zig`, and its `start` and `changed` in `shell/root.zig`.
 

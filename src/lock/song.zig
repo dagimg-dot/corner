@@ -138,16 +138,12 @@ fn paintSong(on: *Surface, view_pen: Pen) void {
     }
 
     const playing = player.status == .playing;
-    const buttons = [_]struct { text.Icon, [*:0]const u8 }{ .{ .previous, "Previous" }, .{ if (playing) .pause else .play, "PlayPause" }, .{ .next, "Next" } };
+    const buttons = [_]struct { text.Icon, *const fn (usize) void }{ .{ .previous, mpris.previous }, .{ if (playing) .pause else .play, mpris.playPause }, .{ .next, mpris.next } };
     for (buttons, [_]f32{ -58, 0, 58 }) |button, dx| {
         const r: canvas.Rect = .{ .x = mid + dx - 18, .y = bottom - 17, .w = 36, .h = 34 };
-        if (part.hit(view_pen, &m.piece, r, .{ .click = pressed, .arg = @intFromPtr(button[1]) })) pen.box(r, 5, white.alpha(0.2));
+        if (part.hit(view_pen, &m.piece, r, .{ .click = button[1] })) pen.box(r, 5, white.alpha(0.2));
         pen.icon(button[0], if (dx == 0) 26 else 22, mid + dx, bottom, white);
     }
-}
-
-fn pressed(arg: usize) void {
-    mpris.command(@ptrFromInt(arg));
 }
 
 test "the time counts by the second, and stops with the song" {
