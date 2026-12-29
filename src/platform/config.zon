@@ -9,6 +9,9 @@
     // .primary = "#8ab8ff",
     // .secondary = "#ff9d73",
 
+    // Any font on this computer. Geist is built in. `fc-list : family` lists the others.
+    .font = "Geist",
+
     // .two_tone or .outline
     .icons = .two_tone,
 

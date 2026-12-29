@@ -27,7 +27,9 @@ The lock screen is a process of its own (`ext-session-lock-v1`): glass clock, ph
 mkdir -p ~/.config/corner && cp src/platform/config.zon ~/.config/corner/
 ```
 
-The theme (Sky and ember, or Vesper), your own two colours in it, two-tone or outline icons, the bar's pieces and their order, the app with its own place, and a 24-hour clock. The file explains itself, applies when it's saved, and may be a link into a dotfiles folder. A mistake changes nothing and shows a message with its line. The shell only reads it; what it remembers by itself (wallpaper, night light, which calendar leads) is in `~/.local/state/corner/state`.
+The theme (Sky and ember, or Vesper), your own two colours in it, any installed font, two-tone or outline icons, the bar's pieces and their order, the app with its own place, and a 24-hour clock. The file explains itself, applies when it's saved, and may be a link into a dotfiles folder. A mistake changes nothing and shows a message with its line. The shell only reads it; what it remembers by itself (wallpaper, night light, which calendar leads) is in `~/.local/state/corner/state`.
+
+The font is looked up in the background, so one that can't be used shows a message and the built-in one stays, on the lock too.
 
 ## Layers
 
@@ -64,4 +66,4 @@ Use ReleaseFast for daily use: the CPU renderer is ~10x slower in Debug.
 
 `-Dtest-pam=DIR` makes a build that anyone can unlock, for testing the lock in a nested niri. Never install it.
 
-Needs: zig 0.17, wayland, wayland-scanner, freetype2, libxkbcommon, libsystemd, libpulse, pam, wlsunset, ffmpeg, librsvg, networkmanager, bluez-utils, brightnessctl, pw-play, `noto-fonts` and, for the clock on the lock, SF Pro Display in `/usr/share/fonts/apple-fonts`. Geist (OFL) is built in. The icons are our own, in `src/draw/icons.zig`.
+Needs: zig 0.17, wayland, wayland-scanner, freetype2, libxkbcommon, libsystemd, libpulse, pam, wlsunset, ffmpeg, librsvg, fontconfig, networkmanager, bluez-utils, brightnessctl, pw-play, `noto-fonts` and, for the clock on the lock, SF Pro Display in `/usr/share/fonts/apple-fonts`. Geist (OFL) is built in. The icons are our own, in `src/draw/icons.zig`.

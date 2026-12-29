@@ -19,6 +19,8 @@ pub const Config = struct {
     primary: ?[]const u8 = null,
     secondary: ?[]const u8 = null,
 
+    /// "Geist" is the built-in one.
+    font: []const u8 = "Geist",
     icons: Icons = .two_tone,
 
     left: []const Piece = &.{ .clock, .music },

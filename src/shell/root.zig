@@ -58,6 +58,7 @@ pub fn run() !void {
     pics.changed = picturesChanged;
     messages.gone = cards.forget;
     config.changed = configChanged;
+    custom.changed = customChanged;
 
     try clock.start();
     try machine.start();
@@ -94,18 +95,34 @@ fn redraw() void {
 /// The message about a mistake in the settings, while there is one.
 var mistake: ?u32 = null;
 
-fn configChanged() void {
-    if (config.problem) |why| {
-        mistake = messages.tell(mistake, "Your settings weren't applied", why) catch null;
+fn tellMistake() void {
+    const title, const why = if (config.problem) |why|
+        .{ "Your settings weren't applied", why }
+    else if (custom.font_problem) |why|
+        .{ "Your font wasn't applied", why }
+    else {
+        if (mistake) |id| if (messages.byId(id)) |m| messages.remove(m);
+        mistake = null;
         return;
-    }
-    if (mistake) |id| if (messages.byId(id)) |m| messages.remove(m);
-    mistake = null;
+    };
+    mistake = messages.tell(mistake, title, why) catch null;
+}
 
-    useColors();
-    custom.apply();
-    redraw();
-    apps.update();
+fn configChanged() void {
+    if (config.problem == null) {
+        useColors();
+        custom.apply();
+        redraw();
+        apps.update();
+    }
+    tellMistake();
+}
+
+/// Another font.
+fn customChanged() void {
+    picturesChanged(); // sizes are different too
+    toasts.draw();
+    if (config.problem == null) tellMistake(); // that one has been told
 }
 
 fn useColors() void {

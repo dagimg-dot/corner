@@ -285,6 +285,7 @@ pub fn main(what: ?[]const u8) !void {
 
     globals.other = onGlobal;
     input.start();
+    custom.changed = pictureCame;
     custom.apply();
     try globals.connect();
     if (part.subcompositor == null) return error.NoSubsurfaces;

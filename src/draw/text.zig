@@ -9,12 +9,13 @@ const pixels = @import("pixels.zig");
 const config = @import("platform").config;
 const utf8 = @import("platform").utf8;
 
-/// `ethiopic` and `emoji` step in for letters the asked face lacks.
+/// `text`, `medium` and `semibold` are the person's own font when there is one, else Geist.
+/// Geist, `ethiopic` and `emoji` step in for letters the asked face lacks.
 pub const Face = enum(u3) { text, medium, semibold, display, ethiopic, emoji, icons };
 
 pub const Icon = icons.Icon;
 
-/// Geist is built in, in every weight; `text`, `medium` and `semibold` are these.
+/// Built in, in every weight.
 const geist = @embedFile("geist.ttf");
 const weights = [_]i32{ 400, 500, 600 };
 
@@ -29,6 +30,7 @@ const paths = [_][*:0]const u8{
 const STEPS = 4;
 
 const LOAD_NO_HINTING: i32 = 1 << 1;
+const LOAD_NO_BITMAP: i32 = 1 << 3;
 const LOAD_COLOR: i32 = 1 << 20;
 
 const Glyph = struct {
@@ -45,12 +47,17 @@ const Glyph = struct {
     ink: [2]f32 = .{ 0, 0 },
 };
 
+/// A face in a font file.
+pub const File = struct { path: [:0]const u8, index: c_long };
+
 /// Load with `fonts = try Fonts.init(...)` before drawing.
 pub var fonts: Fonts = undefined;
 
 pub const Fonts = struct {
     lib: ft.FT_Library,
     faces: [weights.len + paths.len]ft.FT_Face,
+    /// In place of Geist.
+    own: ?[weights.len]ft.FT_Face = null,
     icon_style: config.Icons = .two_tone,
     arena: std.heap.ArenaAllocator,
     cache: std.AutoHashMapUnmanaged(u64, Glyph) = .empty,
@@ -78,6 +85,29 @@ pub const Fonts = struct {
         return self;
     }
 
+    /// Sets text in these, regular, medium and semibold; in Geist for null.
+    /// What was there before stays when they can't be used.
+    pub fn use(self: *Fonts, files: ?[weights.len]File) error{ Unreadable, NoLetters }!void {
+        const next: ?[weights.len]ft.FT_Face = if (files) |all| opened: {
+            var faces: [weights.len]ft.FT_Face = @splat(null);
+            errdefer for (faces) |face| {
+                if (face != null) _ = ft.FT_Done_Face(face);
+            };
+            for (all, &faces) |file, *face| {
+                if (ft.FT_New_Face(self.lib, file.path, file.index, face) != 0) return error.Unreadable;
+                if (face.*.*.face_flags & ft.FT_FACE_FLAG_SCALABLE == 0) return error.Unreadable;
+                for ("Hx0") |letter| if (ft.FT_Get_Char_Index(face.*, letter) == 0) return error.NoLetters;
+            }
+            break :opened faces;
+        } else null;
+
+        if (self.own) |old| for (old) |face| {
+            _ = ft.FT_Done_Face(face);
+        };
+        self.own = next;
+        self.forget();
+    }
+
     /// Drops everything drawn so far, after a change in how it's drawn.
     pub fn forget(self: *Fonts) void {
         self.cache = .empty;
@@ -95,22 +125,24 @@ pub const Fonts = struct {
         if (self.cache.get(key)) |g| return g;
 
         // A letter no font has is a blank of no width, not a box.
-        const g = for ([_]Face{ face, .ethiopic, .emoji }) |f| {
-            const idx = ft.FT_Get_Char_Index(self.faces[@backingInt(f)], cp);
+        const which = @backingInt(face);
+        const own = if (self.own) |own| (if (which < own.len) own[which] else null) else null;
+        const g = for ([_]ft.FT_Face{ own, self.faces[which], self.faces[@backingInt(Face.ethiopic)], self.faces[@backingInt(Face.emoji)] }) |f| {
+            const idx = ft.FT_Get_Char_Index(f, cp);
             if (idx != 0) break self.render(f, px, idx, step) catch Glyph{};
         } else Glyph{};
         self.cache.put(self.arena.allocator(), key, g) catch {};
         return g;
     }
 
-    fn render(self: *Fonts, face: Face, px: f32, idx: c_uint, step: u2) !Glyph {
-        const f = self.faces[@backingInt(face)];
+    fn render(self: *Fonts, f: ft.FT_Face, px: f32, idx: c_uint, step: u2) !Glyph {
+        const is_emoji = f == self.faces[@backingInt(Face.emoji)];
         const alloc = self.arena.allocator();
         // The emoji are pictures of one size, shrunk to fit.
-        if (face == .emoji) {
+        if (is_emoji) {
             _ = ft.FT_Select_Size(f, 0);
         } else _ = ft.FT_Set_Char_Size(f, 0, @intFromFloat(@round(px * 64)), 72, 72);
-        if (ft.FT_Load_Glyph(f, idx, LOAD_NO_HINTING | LOAD_COLOR) != 0) return error.Glyph;
+        if (ft.FT_Load_Glyph(f, idx, LOAD_NO_HINTING | if (is_emoji) LOAD_COLOR else LOAD_NO_BITMAP) != 0) return error.Glyph;
 
         const slot = f.*.glyph;
         ft.FT_Outline_Translate(&slot.*.outline, @as(ft.FT_Pos, step) * (64 / STEPS), 0);
@@ -119,7 +151,7 @@ pub const Fonts = struct {
         const pitch: usize = @abs(bm.pitch);
         const adv = @as(f32, @floatFromInt(slot.*.advance.x)) / 64;
 
-        if (face == .emoji) {
+        if (is_emoji) {
             const k = px / @as(f32, @floatFromInt(f.*.size.*.metrics.y_ppem));
             const w: usize = @intFromFloat(@ceil(@as(f32, @floatFromInt(bm.width)) * k));
             const h: usize = @intFromFloat(@ceil(@as(f32, @floatFromInt(bm.rows)) * k));
@@ -274,6 +306,24 @@ test "missing fonts are drawn with the built-in one" {
     try std.testing.expectEqual(f.width(.semibold, 14, "abc", false), f.width(.display, 14, "abc", false));
     try std.testing.expectEqual(@as(f32, 0), f.width(.text, 14, "\u{1F600}", false));
     try std.testing.expect(f.width(.semibold, 14, "abc", false) > f.width(.text, 14, "abc", false));
+}
+
+test "another font takes over, one that can't is refused, and Geist comes back" {
+    var f = try Fonts.load(std.testing.allocator, paths);
+    defer f.arena.deinit();
+    const before = f.width(.text, 14, "Hello", false);
+
+    const other: File = .{ .path = "src/draw/geist.ttf", .index = 9 << 16 }; // its boldest
+    const ethiopic: File = .{ .path = std.mem.span(paths[1]), .index = 0 };
+    try std.testing.expectError(error.Unreadable, f.use(.{ other, other, .{ .path = "/nowhere.ttf", .index = 0 } }));
+    try std.testing.expectError(error.NoLetters, f.use(@splat(ethiopic)));
+    try std.testing.expectEqual(before, f.width(.text, 14, "Hello", false));
+
+    try f.use(@splat(other));
+    try std.testing.expect(f.width(.text, 14, "Hello", false) != before);
+    try std.testing.expectEqual(f.width(.text, 14, "Hello", false), f.width(.semibold, 14, "Hello", false));
+    try f.use(null);
+    try std.testing.expectEqual(before, f.width(.text, 14, "Hello", false));
 }
 
 test "the visible part of a number is narrower than the number, and starts late for a 1" {
