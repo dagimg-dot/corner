@@ -281,7 +281,7 @@ pub const Picture = struct {
 
 /// Signed distance from (px, py) to a box of half-size hw × hh with corner
 /// radius r, centered on the origin (negative inside).
-fn sdBox(px: f32, py: f32, hw: f32, hh: f32, r: f32) f32 {
+pub fn sdBox(px: f32, py: f32, hw: f32, hh: f32, r: f32) f32 {
     const qx = @abs(px) - (hw - r);
     const qy = @abs(py) - (hh - r);
     const ox = @max(qx, 0);

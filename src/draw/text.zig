@@ -4,65 +4,16 @@
 const std = @import("std");
 const ft = @import("ft");
 const canvas = @import("canvas.zig");
+const icons = @import("icons.zig");
 const pixels = @import("pixels.zig");
 const utf8 = @import("platform").utf8;
 
 /// `ethiopic` and `emoji` step in for letters the asked face lacks.
 pub const Face = enum(u3) { text, medium, semibold, display, ethiopic, emoji, icons };
 
-/// Tabler icons, by their codepoint in the font.
-pub const Icon = enum(u21) {
-    alert = 0xea06,
-    battery = 0xea30,
-    bell = 0xea35,
-    bell_off = 0xece9,
-    bluetooth = 0xea37,
-    check = 0xea5e,
-    chevron_down = 0xea5f,
-    chevron_left = 0xea60,
-    chevron_right = 0xea61,
-    coffee = 0xef0e,
-    contrast = 0xec4e,
-    cpu = 0xef8e,
-    device_speaker = 0xea8b,
-    download = 0xea96,
-    headphones = 0xeabd,
-    keyboard = 0xebd6,
-    laptop = 0xeb64,
-    logout = 0xeba8,
-    restart = 0xeb15,
-    lock = 0xeae2,
-    memory = 0xea88,
-    message = 0xeaef,
-    microphone = 0xeaf0,
-    moon = 0xeaf8,
-    mouse = 0xeaf9,
-    music = 0xeafc,
-    next = 0xed49,
-    pause = 0xed45,
-    phone = 0xea8a,
-    photo = 0xeb0a,
-    play = 0xed46,
-    plus = 0xeb0b,
-    power = 0xeb0d,
-    previous = 0xed48,
-    sun = 0xf236,
-    terminal = 0xebef,
-    volume = 0xeb51,
-    volume_low = 0xeb4f,
-    volume_none = 0xeb50,
-    volume_off = 0xf1c3,
-    wifi = 0xeb52,
-    wifi_0 = 0xeba3,
-    wifi_1 = 0xeba4,
-    wifi_2 = 0xeba5,
-    wifi_off = 0xecfa,
-    x = 0xeb55,
-};
+pub const Icon = icons.Icon;
 
-const tabler = @embedFile("tabler.ttf");
-
-/// In the order of `Face`; the icons are built in.
+/// In the order of `Face`; the icons are drawn.
 const paths = [6][*:0]const u8{
     "/usr/share/fonts/apple-fonts/SF-Pro-Text-Regular.otf",
     "/usr/share/fonts/apple-fonts/SF-Pro-Text-Medium.otf",
@@ -93,7 +44,7 @@ pub var fonts: Fonts = undefined;
 
 pub const Fonts = struct {
     lib: ft.FT_Library,
-    faces: [7]ft.FT_Face,
+    faces: [paths.len]ft.FT_Face,
     arena: std.heap.ArenaAllocator,
     cache: std.AutoHashMapUnmanaged(u64, Glyph) = .empty,
 
@@ -114,14 +65,16 @@ pub const Fonts = struct {
             // Emoji are drawn in their own way, which letters can't stand in for.
             face.* = if (i == @backingInt(Face.emoji)) null else self.faces[@backingInt(Face.text)];
         }
-        const icons = &self.faces[@backingInt(Face.icons)];
-        if (ft.FT_New_Memory_Face(self.lib, tabler, tabler.len, 0, icons) != 0) return error.FontLoad;
         return self;
     }
 
-    fn glyph(self: *Fonts, face: Face, px: f32, cp: u21) Glyph {
+    fn keyOf(face: Face, px: f32, cp: u21) u64 {
         const size26: u32 = @intFromFloat(@round(px * 64));
-        const key = (@as(u64, @backingInt(face)) << 56) | (@as(u64, size26) << 24) | cp;
+        return (@as(u64, @backingInt(face)) << 56) | (@as(u64, size26) << 24) | cp;
+    }
+
+    fn glyph(self: *Fonts, face: Face, px: f32, cp: u21) Glyph {
+        const key = keyOf(face, px, cp);
         if (self.cache.get(key)) |g| return g;
 
         // A letter no font has is a blank of no width, not a box.
@@ -201,12 +154,15 @@ pub const Fonts = struct {
 
     /// Draws an icon `px` wide from `x`, its square centered on `cy`.
     pub fn icon(self: *Fonts, cv: *canvas.Canvas, which: Icon, px: f32, x: f32, cy: f32, col: canvas.Color) void {
-        const g = self.glyph(.icons, px, @backingInt(which));
-        const f = self.faces[@backingInt(Face.icons)];
-        const middle = @as(f32, @floatFromInt(f.*.ascender + f.*.descender)) / 2 / @as(f32, @floatFromInt(f.*.units_per_EM));
-        const left: i32 = @intFromFloat(@round(x));
-        const baseline: i32 = @intFromFloat(@round(cy + middle * px));
-        cv.mask(g.bits, g.w, g.h, left + g.left, baseline - g.top, col);
+        const alloc = self.arena.allocator();
+        const key = keyOf(.icons, px, @backingInt(which));
+        const bits = if (self.cache.get(key)) |g| g.bits else drawn: {
+            const bits = icons.draw(alloc, which, px) catch return;
+            self.cache.put(alloc, key, .{ .bits = bits }) catch {};
+            break :drawn bits;
+        };
+        const n = icons.side(px);
+        cv.mask(bits, n, n, @intFromFloat(@round(x)), @intFromFloat(@round(cy - px / 2)), col);
     }
 
     /// The longest prefix of `s` that fits `max` px, with "…" when cut.

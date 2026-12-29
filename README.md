@@ -64,4 +64,4 @@ Use ReleaseFast for daily use: the CPU renderer is ~10x slower in Debug.
 
 `-Dtest-pam=DIR` makes a build that anyone can unlock, for testing the lock in a nested niri. Never install it.
 
-Needs: zig 0.17, wayland, wayland-scanner, freetype2, libxkbcommon, libsystemd, libpulse, pam, wlsunset, ffmpeg, librsvg, networkmanager, bluez-utils, brightnessctl, pw-play, the SF Pro fonts in `/usr/share/fonts/apple-fonts` and `noto-fonts`. The icons are Tabler (MIT), built in.
+Needs: zig 0.17, wayland, wayland-scanner, freetype2, libxkbcommon, libsystemd, libpulse, pam, wlsunset, ffmpeg, librsvg, networkmanager, bluez-utils, brightnessctl, pw-play, the SF Pro fonts in `/usr/share/fonts/apple-fonts` and `noto-fonts`. The icons are our own, in `src/draw/icons.zig`.
