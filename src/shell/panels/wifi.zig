@@ -17,9 +17,11 @@ pub const page: @import("quick.zig").Page = .{ .opened = opened, .refresh = refr
 
 const PAD = rows.PAD;
 const ASK: f32 = 48;
-/// The path to the internet, and the sentence under it.
-const PATH: f32 = 42;
-const VERDICT: f32 = 30;
+/// The path to the internet: three stops with their names under them.
+const TOP: f32 = 8;
+const STOP: f32 = 44;
+const PATH: f32 = TOP + STOP + 24;
+const VERDICT: f32 = 40;
 /// The button that shares, and the code with the network's name under it.
 const SHARE: f32 = 48;
 const SQUARE: f32 = 152;
@@ -39,8 +41,12 @@ var plugs: rows.Plugs = .{};
 /// The code was asked for, and how far it has opened.
 var sharing = false;
 var open: Spring = .amount;
+/// How far the path has drawn itself: 1 at the router, 2 at the internet.
+var reach: Spring = START;
+const START: Spring = .{ .x = 0, .target = 2, .pull = 60, .brake = 16, .near = 0.005 };
 
 fn opened() void {
+    reach = START;
     forget();
     network.failed = "";
     network.rescan();
@@ -64,10 +70,11 @@ fn left() void {
 
 fn step(dt: f32) bool {
     const moving = open.step(dt);
+    const drawing = reach.step(dt);
     // Closed again: the code goes.
     if (!moving and open.x == 0 and !sharing) network.unshare();
     const plugging = plugs.step(dt);
-    return moving or plugging;
+    return moving or drawing or plugging;
 }
 
 /// Wipes the password that was being typed.
@@ -109,8 +116,8 @@ fn counting() bool {
 fn paint(p: Pen, w: f32) void {
     var buf: [80]u8 = undefined;
     const report = check.report(&check.seen, network.state.on, network.state.current() != null, &buf);
-    paintPath(p, w, report);
-    p.writeMid(.medium, 13, w / 2, PATH + 9, report.words, theme.now().on);
+    paintPath(p.at(0, TOP), w, report);
+    p.writeMid(.semibold, 13.5, w / 2, PATH + 16, report.words, theme.now().on);
 
     var y: f32 = PATH + VERDICT;
     const current = network.state.current();
@@ -156,15 +163,23 @@ fn paint(p: Pen, w: f32) void {
     }
 }
 
-/// This laptop, the router and the internet, with what each leg takes.
+/// This laptop, the router and the internet, with what each leg takes. When the
+/// page opens it draws itself, in the direction it goes.
 fn paintPath(p: Pen, w: f32, r: check.Report) void {
     const t = theme.now();
-    const cy: f32 = 28;
-    const at = [3]f32{ 24, w / 2, w - 24 };
-    for ([_]check.Leg{ r.router, r.internet }, at[0..2], at[1..]) |leg, from, to| {
-        const bad = leg.state != .good and leg.state != .unknown;
-        const x = from + 20;
-        p.box(.{ .x = x, .y = cy - 1, .w = to - 20 - x, .h = 2 }, 1, if (bad) t.red else if (leg.state == .good) t.muted.alpha(0.5) else t.hover);
+    const cy = STOP / 2;
+    const at = [3]f32{ PAD + STOP / 2, w / 2, w - PAD - STOP / 2 };
+    const bad = [3]bool{ false, wrong(r.router), wrong(r.internet) };
+
+    for ([_]check.Leg{ r.router, r.internet }, at[0..2], at[1..], 0..) |leg, from, to, i| {
+        const come = std.math.clamp(reach.x - @as(f32, @floatFromInt(i)), 0, 1);
+        const x = from + STOP / 2 + 8;
+        const long = to - STOP / 2 - 8 - x;
+        const line: surface.Rect = .{ .x = x, .y = cy - 1, .w = long, .h = 2 };
+        p.box(line, 1, t.hover);
+
+        const col = if (bad[i + 1]) t.red else t.secondary;
+        if (leg.state != .unknown and come > 0) p.box(.{ .x = x, .y = line.y, .w = long * come, .h = 2 }, 1, col);
 
         var buf: [16]u8 = undefined;
         const words = switch (leg.state) {
@@ -173,14 +188,20 @@ fn paintPath(p: Pen, w: f32, r: check.Report) void {
             .patchy => "drops",
             .dead => "no answer",
         };
-        p.writeMid(.medium, 12, (from + to) / 2, cy - 12, words, if (bad) t.red else t.secondary);
+        p.writeMid(.medium, 12, (from + to) / 2, cy - 12, words, col.alpha(come));
     }
 
     const there = check.seen.way or check.seen.link != .none;
-    const plain = if (there) t.on else t.muted;
-    p.icon(.laptop, 22, at[0], cy, plain);
-    p.icon(.router, 22, at[1], cy, if (r.router.state == .good or r.router.state == .unknown) plain else t.red);
-    p.icon(.globe, 22, at[2], cy, if (r.internet.state == .good or r.internet.state == .unknown) plain else t.red);
+    const reached = [3]bool{ there, r.router.state != .unknown, r.internet.state != .unknown };
+    for ([_]text.Icon{ .laptop, .router, .globe }, [_][]const u8{ "Laptop", "Router", "Internet" }, at, bad, reached) |icon, name, x, red, lit| {
+        p.box(.{ .x = x - STOP / 2, .y = 0, .w = STOP, .h = STOP }, 5, if (red) t.red.alpha(0.16) else t.hover);
+        p.icon(icon, 22, x, cy, if (red) t.red else if (lit) t.on else t.muted);
+        p.writeMid(.text, 12, x, STOP + 12, name, if (red) t.red else t.muted);
+    }
+}
+
+fn wrong(leg: check.Leg) bool {
+    return leg.state != .good and leg.state != .unknown;
 }
 
 /// The button, and under it the code while that is open.
