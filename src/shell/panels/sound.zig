@@ -182,8 +182,7 @@ fn paint(p: Pen, w: f32) void {
 
         // Choices that open below what the card shows are scrolled into view.
         if (item.part == .choices and open and kept[count - 1].y.moving()) {
-            const under = before[3] / p.s - p.y;
-            if (top + room > under) quick.panel.scroll(top + room - under);
+            quick.panel.scroll(@max(p.below(before, top + room), 0));
         }
     }
 
@@ -239,7 +238,7 @@ fn paintApp(p: Pen, w: f32, app: audio.App, row: *Row) void {
         var buf: [320]u8 = undefined;
         const where = text.fonts.fit(.text, 12 * p.s, outputName(app.pinned), 124 * p.s, &buf);
         const shows = open and choosing == app.id;
-        const arrow: text.Icon = if (shows) .chevron_down else .chevron_right;
+        const arrow: text.Icon = controls.arrow(shows);
         const arrow_at = p.iconTo(arrow, 16, end);
         const from = arrow_at - 16 - if (where.len > 0) p.width(.text, 12, where) + 4 else @as(f32, 0);
         const r: Rect = .{ .x = from, .y = cy - 14, .w = w - from, .h = 28 };

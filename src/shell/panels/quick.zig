@@ -352,7 +352,7 @@ fn paintHead(p: Pen) void {
             const long = lock_at - 17 - 4 - INSET;
             const r: surface.Rect = .{ .x = INSET, .y = cy - 16, .w = short + (long - short) * amount, .h = 32 };
             if (p.hit(r, .{ .click = toggleCard, .arg = @backingInt(Card.battery) }) and amount == 0) p.box(r, 5, t.hover);
-            p.icon(if (amount > 0.5) .chevron_down else .chevron_right, 16, after + 14, cy, t.muted);
+            p.icon(controls.arrow(amount > 0.5), 16, after + 14, cy, t.muted);
         }
         _ = p.write(.semibold, 14, EDGE, cy, percent, t.on);
         _ = p.write(.text, 14, gap, cy, words, t.muted);
@@ -434,7 +434,7 @@ fn tile(p: Pen, w: f32, o: Tile) void {
     _ = p.writeFit(.medium, 13, TEXT, cy - 9, room, o.title, t.on);
     _ = p.writeFit(.text, 12, TEXT, cy + 9, room, o.detail, t.muted);
     if (o.card) |c| {
-        const arrow: text.Icon = if (amount > 0.5) .chevron_down else .chevron_right;
+        const arrow: text.Icon = controls.arrow(amount > 0.5);
         p.icon(arrow, 16, p.iconTo(arrow, 16, w - EDGE), cy, t.muted);
         details(p.at(0, TILE), w, c);
     }
@@ -468,7 +468,7 @@ fn paintSound(p: Pen, h: f32) void {
     controls.iconButton(q, if (muted) .volume_off else .volume, 18, 32, ICONS, LEVEL / 2, t.on, toggleMute, 0);
     level(q, volume.state.level, slideVolume);
 
-    const arrow: text.Icon = if (amount > 0.5) .chevron_down else .chevron_right;
+    const arrow: text.Icon = controls.arrow(amount > 0.5);
     const arrow_at = q.iconTo(arrow, 16, INNER - EDGE);
     const more: surface.Rect = .{ .x = arrow_at - 12, .y = 4, .w = 24, .h = 32 };
     if (q.hit(more, .{ .click = toggleCard, .arg = @backingInt(Card.sound) })) q.box(more, 5, t.hover);

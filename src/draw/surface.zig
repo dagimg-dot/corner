@@ -352,6 +352,12 @@ pub const Pen = struct {
         p.cv.clip = before;
     }
 
+    /// How much of what ends at `y` lies below `shown`, a clip: `p.cv.clip`, or
+    /// what `clip` returned for the one around it. Negative is room to spare.
+    pub fn below(p: Pen, shown: [4]f32, y: f32) f32 {
+        return y - (shown[3] / p.s - p.y);
+    }
+
     pub fn box(p: Pen, r: Rect, radius: f32, col: Color) void {
         p.cv.fillRect(p.px(r), radius * p.s, col);
     }
@@ -513,4 +519,18 @@ test "a slider in a ring stops at its ends" {
     // Dragged over the top, forwards and back.
     try std.testing.expectEqual(1, a.at(.{ 60, 5 }, 0.95));
     try std.testing.expectEqual(0, a.at(.{ 40, 5 }, 0.05));
+}
+
+test "what lies below is measured against the clip that's asked for" {
+    var cv: Canvas = .init(&.{}, 400, 200);
+    const p: Pen = .{ .cv = &cv, .s = 2, .on = undefined, .y = 10 };
+    const before = p.clip(.{ .x = 0, .y = 60, .w = 200, .h = 50 });
+    try std.testing.expectEqual(20, p.below(before, 110)); // the card ends at 100
+    try std.testing.expectEqual(0, p.below(cv.clip, 90)); // and so does what's left of the row
+
+    p.unclip(before);
+    const row = p.clip(.{ .x = 0, .y = 20, .w = 200, .h = 30 });
+    defer p.unclip(row);
+    try std.testing.expectEqual(0, p.below(cv.clip, 50)); // never more than its own row
+    try std.testing.expectEqual(-40, p.below(row, 50));
 }

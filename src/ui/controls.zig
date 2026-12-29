@@ -17,6 +17,11 @@ pub fn sheet(p: Pen, r: Rect) void {
     p.box(r, 8, theme.now().surface);
 }
 
+/// Beside what opens and closes.
+pub fn arrow(open: bool) text.Icon {
+    return if (open) .chevron_down else .chevron_right;
+}
+
 /// An icon that can be clicked, `side` points square around (cx, cy).
 pub fn iconButton(p: Pen, which: text.Icon, size: f32, side: f32, cx: f32, cy: f32, col: Color, click: *const fn (usize) void, arg: usize) void {
     const r: Rect = .{ .x = cx - side / 2, .y = cy - side / 2, .w = side, .h = side };

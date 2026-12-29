@@ -164,22 +164,17 @@ fn paint(p: Pen, w: f32) void {
             paintCode(p.at(0, y), w);
             y += open.x * CODE;
             // A code is only of use when all of it shows.
-            if (sharing and open.moving()) quick.panel.scroll(@max(hidden(p, y), 0));
+            if (sharing and open.moving()) quick.panel.scroll(@max(p.below(p.cv.clip, y), 0));
         }
         if (asking.len > 0 and std.mem.eql(u8, asking, n.name)) {
             paintAsk(p.at(0, y), w);
             y += ASK;
 
-            const below = hidden(p, y);
+            const below = p.below(p.cv.clip, y);
             if (below > 0 and brought < 1) quick.panel.scroll(below * (bring.x - brought) / (1 - brought));
             brought = bring.x;
         }
     }
-}
-
-/// How much of what ends at `y` is below what the card shows.
-fn hidden(p: Pen, y: f32) f32 {
-    return y - (p.cv.clip[3] / p.s - p.y);
 }
 
 /// This laptop, the router and the internet, with what each leg takes. When the
