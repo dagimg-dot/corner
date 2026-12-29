@@ -400,7 +400,11 @@ fn details(p: Pen, w: f32, c: Card) void {
     defer p.cv.fade = fade;
 
     const which = pages[@backingInt(c)];
-    const q, const before = place.begin(p.at(0, (1 - shown) * 10), .{ .x = 8, .y = 0, .w = w - 12, .h = tall.x - 8 }, which.height());
+    // A page that fits has nothing to scroll, also while its card is still
+    // growing to it. Asked of the page: the one fading out has its own answer.
+    const full = which.height();
+    const content = if (full + 16 <= LONGEST) @min(full, tall.x - 8) else full;
+    const q, const before = place.begin(p.at(0, (1 - shown) * 10), .{ .x = 8, .y = 0, .w = w - 12, .h = tall.x - 8 }, content);
     defer p.unclip(before);
     which.paint(q, w - 16);
 }

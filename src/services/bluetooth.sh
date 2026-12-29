@@ -1,5 +1,5 @@
 # Prints "on" or "off", then one line per Bluetooth device: address, paired, connected,
-# battery, kind and name, with tabs between.
+# battery, kind, whether it has Nothing's control service, and name, with tabs between.
 
 LC_ALL=C bluetoothctl show | grep -q 'Powered: yes' && echo on || echo off
 
@@ -10,5 +10,6 @@ bluetoothctl devices | while read -r _ address _; do
         /^\tConnected:/ { connected = $2 }
         /^\tIcon:/      { icon = $2 }
         /Battery Percentage:/ { gsub(/[()]/, "", $NF); battery = $NF }
-        END { printf "%s\t%s\t%s\t%s\t%s\t%s\n", address, paired, connected, battery, icon, name }'
+        /^\tUUID:.*\(aeac4a03-dff5-498f-843a-34487cf133eb\)/ { nothing = "yes" }
+        END { printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", address, paired, connected, battery, icon, nothing, name }'
 done

@@ -165,7 +165,7 @@ fn paint(p: Pen) void {
         p.writeMid(.text, 12, (@as(f32, @floatFromInt(i)) + 0.5) * CELL, WEEKDAYS + 6, name, t.muted);
     }
     paintWeeks(p);
-    controls.choicesAt(p.at(0, GRID + weeks.x * ROW + 10), panel.w, &.{ "Gregorian", "Ethiopian" }, swapped.x, t.raised, lead);
+    controls.choices(p.at(0, GRID + weeks.x * ROW + 10), panel.w, &.{ "Gregorian", "Ethiopian" }, swapped.x, t.raised, lead);
 }
 
 /// The month's name; a new one follows the weeks up or down.

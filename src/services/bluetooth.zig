@@ -4,6 +4,7 @@ const std = @import("std");
 const loop = @import("platform").loop;
 const job = @import("platform").job;
 const dbus = @import("platform").dbus;
+const earbuds = @import("earbuds.zig");
 
 const gpa = std.heap.c_allocator;
 const script = @embedFile("bluetooth.sh");
@@ -17,6 +18,8 @@ pub const Device = struct {
     /// Percent, as text; empty when it doesn't say.
     battery: []const u8,
     kind: Kind,
+    /// Offers the control service of Nothing's earbuds and headphones.
+    nothing: bool,
     name: []const u8,
 };
 
@@ -108,7 +111,18 @@ fn gotDevices(_: usize, ok: bool, out: []const u8) void {
     arena = next;
     devices = list;
     on = std.mem.startsWith(u8, out, "on");
+    // Something changed while this was asked: a list that still says connected
+    // would dial buds that were just disconnected. A newer one is on its way.
+    if (!again) followEarbuds();
     changed();
+}
+
+/// The first connected ones whose controls can be shown, unless they're on
+/// their way out.
+fn followEarbuds() void {
+    earbuds.follow(for (devices) |d| {
+        if (d.connected and d.nothing and !std.mem.eql(u8, d.address, busy)) break d.address;
+    } else null);
 }
 
 fn parse(a: std.mem.Allocator, out: []const u8) ![]Device {
@@ -116,19 +130,20 @@ fn parse(a: std.mem.Allocator, out: []const u8) ![]Device {
     var lines = std.mem.tokenizeScalar(u8, out, '\n');
     _ = lines.next(); // on or off
     while (lines.next()) |line| {
-        var f: [6][]const u8 = @splat("");
+        var f: [7][]const u8 = @splat("");
         var it = std.mem.splitScalar(u8, try a.dupe(u8, line), '\t');
         for (&f) |*x| x.* = it.next() orelse break;
 
         // Without a name there's only its address: nothing anyone can choose by.
-        if (f[5].len == 0 or isAddress(f[5])) continue;
+        if (f[6].len == 0 or isAddress(f[6])) continue;
         try list.append(a, .{
             .address = f[0],
             .paired = std.mem.eql(u8, f[1], "yes"),
             .connected = std.mem.eql(u8, f[2], "yes"),
             .battery = f[3],
             .kind = kindOf(f[4]),
-            .name = f[5],
+            .nothing = std.mem.eql(u8, f[5], "yes"),
+            .name = f[6],
         });
     }
     std.mem.sort(Device, list.items, {}, before);
@@ -165,6 +180,8 @@ pub fn toggle(d: Device) void {
     if (busy.len > 0) return;
     busy = std.fmt.bufPrint(&address_buf, "{s}", .{d.address}) catch return;
     failed = "";
+    // Let go of the earbuds before they're disconnected.
+    followEarbuds();
 
     if (d.connected or d.paired) {
         _ = job.run(&.{ "bluetoothctl", "--timeout", "25", if (d.connected) "disconnect" else "connect", busy }, "", toggled, 0);
@@ -204,13 +221,14 @@ test "devices: no nameless ones, the connected first" {
     var a: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer a.deinit();
     const list = try parse(a.allocator(), "on\n" ++
-        "AA:AA:AA:AA:AA:AA\tno\tno\t\tphone\tNew phone\n" ++
-        "BB:BB:BB:BB:BB:BB\tno\tno\t\t\tBB-BB-BB-BB-BB-BB\n" ++
-        "CC:CC:CC:CC:CC:CC\tyes\tno\t\tinput-mouse\tMouse\n" ++
-        "DD:DD:DD:DD:DD:DD\tyes\tyes\t80\taudio-headset\tBuds\n");
+        "AA:AA:AA:AA:AA:AA\tno\tno\t\tphone\t\tNew phone\n" ++
+        "BB:BB:BB:BB:BB:BB\tno\tno\t\t\t\tBB-BB-BB-BB-BB-BB\n" ++
+        "CC:CC:CC:CC:CC:CC\tyes\tno\t\tinput-mouse\t\tMouse\n" ++
+        "DD:DD:DD:DD:DD:DD\tyes\tyes\t80\taudio-headset\tyes\tBuds\n");
     try std.testing.expectEqual(3, list.len);
     try std.testing.expectEqualStrings("Buds", list[0].name);
     try std.testing.expectEqualStrings("80", list[0].battery);
+    try std.testing.expect(list[0].nothing and !list[1].nothing);
     try std.testing.expectEqual(.headphones, list[0].kind);
     try std.testing.expectEqualStrings("Mouse", list[1].name);
     try std.testing.expectEqual(.phone, list[2].kind);

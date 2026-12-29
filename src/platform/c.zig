@@ -3,6 +3,7 @@
 
 pub const pollfd = extern struct { fd: c_int, events: c_short, revents: c_short = 0 };
 pub const POLLIN: c_short = 0x001;
+pub const POLLOUT: c_short = 0x004;
 pub const POLLERR: c_short = 0x008;
 pub const POLLHUP: c_short = 0x010;
 

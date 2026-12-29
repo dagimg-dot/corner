@@ -49,27 +49,59 @@ pub fn slider(p: Pen, x: f32, cy: f32, w: f32, value: f32, move: *const fn (usiz
 pub const CHOICES: f32 = 38;
 
 /// A few words side by side of which one is chosen, `w` wide with the top left
-/// at the pen. A click gets the number of the word.
-pub fn choices(p: Pen, w: f32, words: []const []const u8, chosen: ?usize, back: Color, click: *const fn (usize) void) void {
-    choicesAt(p, w, words, if (chosen) |i| @floatFromInt(i) else null, back, click);
-}
-
-/// The same while the choice is on its way from one word to another: 0.5 is
-/// halfway between the first two.
-pub fn choicesAt(p: Pen, w: f32, words: []const []const u8, at: ?f32, back: Color, click: *const fn (usize) void) void {
+/// at the pen. A click gets the number of the word. They're equally wide, unless
+/// one wouldn't fit: then each gets its word's width and an equal share of the rest.
+/// `at` is the number of the chosen one; 0.5 is halfway from the first to the second.
+pub fn choices(p: Pen, w: f32, words: []const []const u8, at: ?f32, back: Color, click: *const fn (usize) void) void {
     const t = theme.now();
     p.box(.{ .x = 0, .y = 0, .w = w, .h = CHOICES }, 5, back);
 
     const n: f32 = @floatFromInt(words.len);
-    const each = (w - 6 - 2 * (n - 1)) / n;
-    if (at) |x| p.box(.{ .x = 3 + x * (each + 2), .y = 3, .w = each, .h = CHOICES - 6 }, 3, t.hover);
-
-    for (words, 0..) |word, i| {
-        const r: Rect = .{ .x = 3 + @as(f32, @floatFromInt(i)) * (each + 2), .y = 3, .w = each, .h = CHOICES - 6 };
-        const over = p.hit(r, .{ .click = click, .arg = i });
-        const chosen = if (at) |x| @max(1 - @abs(x - @as(f32, @floatFromInt(i))), 0) else 0;
-        p.writeMid(.medium, 13, r.x + each / 2, r.y + r.h / 2, word, if (over) t.on else t.muted.mix(t.on, chosen));
+    const room = w - 6 - 2 * (n - 1);
+    var all: f32 = 0;
+    var widest: f32 = 0;
+    for (words) |word| {
+        const one = p.width(.medium, 13, word);
+        all += one;
+        widest = @max(widest, one);
     }
+    const equal = widest + 8 <= room / n;
+
+    var places: [8]Rect = undefined;
+    var lit: Rect = .{ .x = 0, .y = 3, .w = 0, .h = CHOICES - 6 };
+    var x: f32 = 3;
+    for (words, places[0..words.len], 0..) |word, *r, i| {
+        const each = if (equal) room / n else p.width(.medium, 13, word) + (room - all) / n;
+        r.* = .{ .x = x, .y = 3, .w = each, .h = CHOICES - 6 };
+        x += each + 2;
+        lit.x += r.x * nearness(at, i);
+        lit.w += r.w * nearness(at, i);
+    }
+    if (at != null) p.box(lit, 3, t.hover);
+
+    for (words, places[0..words.len], 0..) |word, r, i| {
+        const over = p.hit(r, .{ .click = click, .arg = i });
+        p.writeMid(.medium, 13, r.x + r.w / 2, r.y + r.h / 2, word, if (over) t.on else t.muted.mix(t.on, nearness(at, i)));
+    }
+}
+
+/// 1 when the choice is on word `i`, less while it's on its way there.
+fn nearness(at: ?f32, i: usize) f32 {
+    return @max(1 - @abs((at orelse return 0) - @as(f32, @floatFromInt(i))), 0);
+}
+
+/// How wide `toggle` is.
+pub const TOGGLE: f32 = 34;
+
+/// A switch ending at `right`, its middle at `cy`.
+pub fn toggle(p: Pen, right: f32, cy: f32, on: bool, click: *const fn (usize) void, arg: usize) void {
+    const t = theme.now();
+    const r: Rect = .{ .x = right - TOGGLE, .y = cy - 10, .w = TOGGLE, .h = 20 };
+    const over = p.hit(.{ .x = r.x - 4, .y = cy - 14, .w = TOGGLE + 8, .h = 28 }, .{ .click = click, .arg = arg });
+
+    const fill = if (on) t.primary else t.muted.alpha(0.35);
+    p.box(r, 5, if (over) fill.mix(t.on, 0.15) else fill);
+    p.box(.{ .x = if (on) right - 17 else r.x + 3, .y = cy - 7, .w = 14, .h = 14 }, 3, if (on) t.on_primary else t.on);
 }
 
 // What the buttons of a player do.

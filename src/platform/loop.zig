@@ -7,7 +7,7 @@ const globals = @import("globals.zig");
 
 const gpa = std.heap.c_allocator;
 
-const Watch = struct { fd: c_int, ready: *const fn (c_int) void };
+const Watch = struct { fd: c_int, events: c_short, ready: *const fn (c_int) void };
 const Repeat = struct { seconds: i64, last: i64, f: *const fn () void };
 
 var watches: std.ArrayList(Watch) = .empty;
@@ -19,7 +19,12 @@ pub fn nothing() void {}
 
 /// Calls `ready` whenever `fd` has something to read, or was closed.
 pub fn watch(fd: c_int, ready: *const fn (c_int) void) !void {
-    try watches.append(gpa, .{ .fd = fd, .ready = ready });
+    try watchFor(fd, c.POLLIN, ready);
+}
+
+/// The same for another event: a socket that is connecting becomes writable.
+pub fn watchFor(fd: c_int, events: c_short, ready: *const fn (c_int) void) !void {
+    try watches.append(gpa, .{ .fd = fd, .events = events, .ready = ready });
 }
 
 pub fn unwatch(fd: c_int) void {
@@ -67,7 +72,7 @@ pub fn turn() !void {
     fds_buf[0] = .{ .fd = if (display) |d| wl.wl_display_get_fd(d) else -1, .events = c.POLLIN };
     // Those that don't fit get their turn when others are done.
     const n: usize = @min(watches.items.len, fds_buf.len - 1);
-    for (watches.items[0..n], fds_buf[1..][0..n]) |w, *f| f.* = .{ .fd = w.fd, .events = c.POLLIN };
+    for (watches.items[0..n], fds_buf[1..][0..n]) |w, *f| f.* = .{ .fd = w.fd, .events = w.events };
     const fds = fds_buf[0 .. n + 1];
     const r = c.poll(fds.ptr, fds.len, @intCast(@max(wait, 0)));
 
