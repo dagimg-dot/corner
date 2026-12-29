@@ -5,6 +5,7 @@ pub const clock = @import("clock.zig");
 pub const dates = @import("dates.zig");
 pub const machine = @import("machine.zig");
 pub const mpris = @import("mpris.zig");
+pub const network = @import("network.zig");
 pub const niri = @import("niri.zig");
 pub const volume = @import("volume.zig");
 
