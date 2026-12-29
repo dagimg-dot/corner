@@ -28,13 +28,18 @@ pub const Part = struct {
     base: *Base,
     /// Where it is, in logical points.
     r: canvas.Rect,
+    /// Where its layout starts in it: surfaces only go to whole pixels.
+    from: f32,
 
     /// `at` is in points of the layout, `x` from the middle of the screen.
     pub fn create(p: *Part, base: *Base, view: *const surface.View, at: canvas.Rect) !void {
         const u = base.unit();
         const middle = @as(f32, @floatFromInt(base.root.w)) / 2;
         p.base = base;
-        p.r = .{ .x = whole(middle + at.x * u), .y = whole(at.y * u), .w = whole(at.w * u), .h = whole(at.h * u) };
+        const x = middle + at.x * u;
+        const left = @floor(x / WHOLE) * WHOLE;
+        p.from = x - left;
+        p.r = .{ .x = left, .y = whole(at.y * u), .w = @ceil((p.from + at.w * u) / WHOLE) * WHOLE, .h = whole(at.h * u) };
 
         try p.on.create(view, base.root.output);
         errdefer p.on.deinit();
@@ -60,7 +65,7 @@ pub const Part = struct {
     pub fn pane(p: *const Part, r: canvas.Rect, radius: f32) !Pane {
         const k = p.base.root.scale();
         const u = p.base.unit() * k;
-        const x = @round((r.x - PANE_PAD) * u);
+        const x = @round((r.x - PANE_PAD) * u + p.from * k);
         const y = @round((r.y - PANE_PAD) * u);
         const w: usize = @intFromFloat(@round((r.w + 2 * PANE_PAD) * u));
         const h: usize = @intFromFloat(@round((r.h + 2 * PANE_PAD) * u));
@@ -88,9 +93,11 @@ pub const Pane = struct {
     }
 };
 
-/// To the nearest 4 points: a whole pixel at every scale in quarters.
+/// Points that are a whole number of pixels at every scale in quarters.
+const WHOLE = 4;
+
 fn whole(x: f32) f32 {
-    return @round(x / 4) * 4;
+    return @round(x / WHOLE) * WHOLE;
 }
 
 pub fn pixels(points: u32, k: f32) usize {
@@ -98,16 +105,19 @@ pub fn pixels(points: u32, k: f32) usize {
 }
 
 /// The view's pen, but one point is a point of the layout.
-pub fn layout(pen: Pen, base: *const Base) Pen {
-    var p = pen;
-    p.s *= base.unit();
+pub fn layout(pen: Pen, in: *const Part) Pen {
+    const u = in.base.unit();
+    var p = pen.at(in.from, 0);
+    p.x /= u;
+    p.y /= u;
+    p.s *= u;
     return p;
 }
 
 /// `r` in points of the layout, which clicks don't know about.
-pub fn hit(pen: Pen, base: *const Base, r: canvas.Rect, h: surface.Hit) bool {
-    const u = base.unit();
-    return pen.hit(.{ .x = r.x * u, .y = r.y * u, .w = r.w * u, .h = r.h * u }, h);
+pub fn hit(pen: Pen, in: *const Part, r: canvas.Rect, h: surface.Hit) bool {
+    const u = in.base.unit();
+    return pen.hit(.{ .x = in.from + r.x * u, .y = r.y * u, .w = r.w * u, .h = r.h * u }, h);
 }
 
 /// The pixels the compositor shows for `on` right now.

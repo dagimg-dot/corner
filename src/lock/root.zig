@@ -164,7 +164,7 @@ const Screen = struct {
         var a: [64]u8 = undefined;
         var b: [16]u8 = undefined;
         var e: [48]u8 = undefined;
-        const baked = try glassclock.bake(gpa, s.base.back.?, s.base.unit() * k, p.r.x * k, p.r.y * k, part.pixels(p.on.w, k), part.pixels(p.on.h, k), clock.now.format("%A, %B %-d", &a), clock.now.format(if (config.now.clock_24h) "%H:%M" else "%-I:%M", &b), ethiopian(&e));
+        const baked = try glassclock.bake(gpa, s.base.back.?, s.base.unit() * k, p.r.x * k, p.r.y * k, part.pixels(p.on.w, k), part.pixels(p.on.h, k), (p.from + glassclock.WIDTH / 2 * s.base.unit()) * k, clock.now.format("%A, %B %-d", &a), clock.now.format(if (config.now.clock_24h) "%H:%M" else "%-I:%M", &b), ethiopian(&e));
         if (s.letters) |*l| l.deinit(gpa);
         s.letters = baked;
         if (first) p.show() else p.on.draw();

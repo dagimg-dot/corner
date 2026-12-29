@@ -81,7 +81,7 @@ const login_view: surface.View = .{ .paint = paintLogin, .step = stepLogin, .clo
 fn paintLogin(on: *Surface, view_pen: Pen) void {
     const l: *Login = @fieldParentPtr("piece", @as(*Part, @fieldParentPtr("on", on)));
     const shake: f32 = if (l.since < 0.48) -9 * @sin(l.since / 0.16 * 2 * std.math.pi) else 0;
-    const pen = part.layout(view_pen, l.piece.base).at(shake, 0);
+    const pen = part.layout(view_pen, &l.piece).at(shake, 0);
     const mid = Login.W / 2;
 
     const face: canvas.Rect = .{ .x = mid - Login.FACE / 2, .y = 0, .w = Login.FACE, .h = Login.FACE };
@@ -107,7 +107,7 @@ fn paintLogin(on: *Surface, view_pen: Pen) void {
         if (!checking) {
             pen.box(.{ .x = left + @as(f32, @floatFromInt(dots)) * 9, .y = cy - 8, .w = 1.5, .h = 16 }, 0.75, white);
             const go: canvas.Rect = .{ .x = f.x + f.w - 24, .y = cy - 10, .w = 20, .h = 20 };
-            const over = part.hit(view_pen, l.piece.base, go, .{ .click = clickedGo });
+            const over = part.hit(view_pen, &l.piece, go, .{ .click = clickedGo });
             pen.box(go, 10, white.alpha(if (over) 0.45 else 0.28));
             pen.icon(.chevron_right, 14, go.x + 10, cy, white);
         }

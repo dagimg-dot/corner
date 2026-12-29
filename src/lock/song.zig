@@ -104,7 +104,7 @@ const song_view: surface.View = .{ .paint = paintSong, .closed = part.never };
 fn paintSong(on: *Surface, view_pen: Pen) void {
     const m: *Song = @fieldParentPtr("piece", @as(*Part, @fieldParentPtr("on", on)));
     const player = mpris.current() orelse return;
-    const pen = part.layout(view_pen, m.piece.base);
+    const pen = part.layout(view_pen, &m.piece);
     const b = Song.BOX;
     const mid = b.x + b.w / 2;
     const left = b.x + 14;
@@ -149,7 +149,7 @@ fn paintSong(on: *Surface, view_pen: Pen) void {
     const buttons = [_]struct { text.Icon, [*:0]const u8 }{ .{ .previous, "Previous" }, .{ if (playing) .pause else .play, "PlayPause" }, .{ .next, "Next" } };
     for (buttons, [_]f32{ -58, 0, 58 }) |button, dx| {
         const r: canvas.Rect = .{ .x = mid + dx - 18, .y = bottom - 17, .w = 36, .h = 34 };
-        if (part.hit(view_pen, m.piece.base, r, .{ .click = pressed, .arg = @intFromPtr(button[1]) })) pen.box(r, 5, white.alpha(0.2));
+        if (part.hit(view_pen, &m.piece, r, .{ .click = pressed, .arg = @intFromPtr(button[1]) })) pen.box(r, 5, white.alpha(0.2));
         pen.icon(button[0], if (dx == 0) 26 else 22, mid + dx, bottom, white);
     }
 }
