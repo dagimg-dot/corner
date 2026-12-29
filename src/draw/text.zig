@@ -40,6 +40,8 @@ const Glyph = struct {
     left: i32 = 0,
     top: i32 = 0,
     advance: f32 = 0,
+    /// Where the visible part starts and ends.
+    ink: [2]f32 = .{ 0, 0 },
 };
 
 /// Load with `fonts = try Fonts.init(...)` before drawing.
@@ -121,12 +123,15 @@ pub const Fonts = struct {
                 .left = 0,
                 .top = @intFromFloat(@round(@as(f32, @floatFromInt(slot.*.bitmap_top)) * k)),
                 .advance = adv * k,
+                .ink = .{ 0, @floatFromInt(w) },
             };
         }
 
         const bits = try alloc.alloc(u8, bm.rows * bm.width);
         for (0..bm.rows) |r| @memcpy(bits[r * bm.width ..][0..bm.width], bm.buffer[r * pitch ..][0..bm.width]);
-        return .{ .bits = bits, .w = bm.width, .h = bm.rows, .left = slot.*.bitmap_left, .top = slot.*.bitmap_top, .advance = adv };
+        const start = @as(f32, @floatFromInt(slot.*.metrics.horiBearingX)) / 64;
+        const wide = @as(f32, @floatFromInt(slot.*.metrics.width)) / 64;
+        return .{ .bits = bits, .w = bm.width, .h = bm.rows, .left = slot.*.bitmap_left, .top = slot.*.bitmap_top, .advance = adv, .ink = .{ start, start + wide } };
     }
 
     /// The advance of a codepoint, digits all as wide as '0' when `tabular`.
@@ -139,6 +144,24 @@ pub const Fonts = struct {
         var it = (std.unicode.Utf8View.init(s) catch return 0).iterator();
         while (it.nextCodepoint()) |cp| w += self.advance(face, px, cp, tabular);
         return w;
+    }
+
+    /// Where the visible part of `s` starts and ends, from where it's drawn. A "1"
+    /// has more air at its sides than a "0", so the middle of `width` isn't what the eye sees.
+    pub fn ink(self: *Fonts, face: Face, px: f32, s: []const u8, tabular: bool) [2]f32 {
+        var start: ?f32 = null;
+        var end: f32 = 0;
+        var pen: f32 = 0;
+        var it = (std.unicode.Utf8View.init(s) catch return .{ 0, 0 }).iterator();
+        while (it.nextCodepoint()) |cp| {
+            const g = self.glyph(face, px, cp, 0);
+            const adv = self.advance(face, px, cp, tabular);
+            const from = pen + (adv - g.advance) / 2;
+            if (start == null) start = from + g.ink[0];
+            end = from + g.ink[1];
+            pen += adv;
+        }
+        return .{ start orelse 0, end };
     }
 
     /// Draws `s` from `x`, its capitals vertically centered on `cy`; returns the end x.
@@ -243,4 +266,14 @@ test "missing fonts are drawn with the built-in one" {
     try std.testing.expectEqual(f.width(.semibold, 14, "abc", false), f.width(.display, 14, "abc", false));
     try std.testing.expectEqual(@as(f32, 0), f.width(.text, 14, "\u{1F600}", false));
     try std.testing.expect(f.width(.semibold, 14, "abc", false) > f.width(.text, 14, "abc", false));
+}
+
+test "the visible part of a number is narrower than the number, and starts late for a 1" {
+    var f = try Fonts.load(std.testing.allocator, paths);
+    defer f.arena.deinit();
+    const wide = f.width(.semibold, 15, "100", true);
+    const ink = f.ink(.semibold, 15, "100", true);
+    try std.testing.expect(ink[0] > 0 and ink[1] < wide);
+    try std.testing.expect(ink[0] > wide - ink[1]);
+    try std.testing.expectEqual([2]f32{ 0, 0 }, f.ink(.text, 15, "", true));
 }

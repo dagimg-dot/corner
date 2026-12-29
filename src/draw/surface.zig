@@ -334,6 +334,12 @@ pub const Pen = struct {
         return text.fonts.width(face, size * p.s, str, true) / p.s;
     }
 
+    /// Where the visible part of `str` starts and ends.
+    pub fn ink(p: Pen, face: text.Face, size: f32, str: []const u8) [2]f32 {
+        const edges = text.fonts.ink(face, size * p.s, str, true);
+        return .{ edges[0] / p.s, edges[1] / p.s };
+    }
+
     /// Text from `x`, its capitals centered on `cy`. Returns where it ends.
     pub fn write(p: Pen, face: text.Face, size: f32, x: f32, cy: f32, str: []const u8, col: Color) f32 {
         return text.fonts.drawMid(p.cv, face, size * p.s, (p.x + x) * p.s, (p.y + cy) * p.s, str, col, true) / p.s - p.x;
@@ -344,7 +350,8 @@ pub const Pen = struct {
     }
 
     pub fn writeMid(p: Pen, face: text.Face, size: f32, cx: f32, cy: f32, str: []const u8, col: Color) void {
-        _ = p.write(face, size, cx - p.width(face, size, str) / 2, cy, str, col);
+        const seen = p.ink(face, size, str);
+        _ = p.write(face, size, cx - (seen[0] + seen[1]) / 2, cy, str, col);
     }
 
     /// Text cut with "…" when it's wider than `max`.
