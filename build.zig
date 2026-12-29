@@ -72,6 +72,23 @@ pub fn build(b: *std.Build) void {
     layers.get(.lock).addOptions("options", options);
     layers.get(.lock).linkSystemLibrary("pam", .{});
 
+    const main = b.createModule(.{
+        .root_source_file = b.path("src/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .strip = optimize != .debug,
+        .imports = &.{
+            .{ .name = "shell", .module = layers.get(.shell) },
+            .{ .name = "lock", .module = layers.get(.lock) },
+        },
+    });
+    const exe = b.addExecutable(.{ .name = "corner", .root_module = main });
+    b.installArtifact(exe);
+
+    const run = b.addRunArtifact(exe);
+    run.addPassthruArgs();
+    b.step("run", "Run the shell on the live compositor").dependOn(&run.step);
+
     for (std.enums.values(Layer)) |layer| {
         const tests = b.addTest(.{ .name = @tagName(layer), .root_module = layers.get(layer) });
         test_step.dependOn(&b.addRunArtifact(tests).step);

@@ -1,11 +1,145 @@
-//! The parts of the shell.
-pub const bar = @import("bar.zig");
-pub const osd = @import("osd.zig");
-pub const panels = @import("panels.zig");
-pub const power = @import("power.zig");
-pub const toasts = @import("toasts.zig");
-pub const wallpaper = @import("wallpaper.zig");
+//! The shell: starts the services, says who is told when something changes, and
+//! runs the loop.
+const std = @import("std");
+const platform = @import("platform");
+const globals = platform.globals;
+const loop = platform.loop;
+const dbus = platform.dbus;
+const config = platform.config;
+const draw = @import("draw");
+const text = draw.text;
+const theme = draw.theme;
+const pics = draw.pics;
+const services = @import("services");
+const clock = services.clock;
+const machine = services.machine;
+const niri = services.niri;
+const mpris = services.mpris;
+const volume = services.volume;
+const network = services.network;
+const bluetooth = services.bluetooth;
+const audio = services.audio;
+const messages = services.messages;
+const tray = services.tray;
+const backlight = services.backlight;
+const cards = @import("ui").cards;
+const bar = @import("bar.zig");
+const osd = @import("osd.zig");
+const panels = @import("panels.zig");
+const apps = @import("panels/tray.zig");
+const power = @import("power.zig");
+const toasts = @import("toasts.zig");
+const wallpaper = @import("wallpaper.zig");
+pub const remote = @import("remote.zig");
 
 test {
-    @import("std").testing.refAllDecls(@This());
+    _ = &run; // reaches every file, and with that every test
+}
+
+pub fn run() !void {
+    text.fonts = try .init(std.heap.c_allocator);
+    platform.state.load();
+    _ = config.load();
+    useColors();
+    draw.input.start();
+    globals.output_ready = outputReady;
+    globals.output_gone = outputGone;
+
+    // What is on screen follows what the services say.
+    for ([_]*(*const fn () void){
+        &clock.changed,   &machine.changed,  &niri.changed,      &mpris.changed, &theme.changed,
+        &network.changed, &messages.changed, &bluetooth.changed,
+    }) |hook| hook.* = redraw;
+    audio.changed = panels.draw;
+    volume.changed = volumeChanged;
+    tray.changed = trayChanged;
+    backlight.changed = osd.light;
+    pics.changed = picturesChanged;
+    messages.gone = cards.forget;
+    config.changed = configChanged;
+
+    try clock.start();
+    try machine.start();
+    try niri.start();
+    try volume.start();
+    try network.start();
+    try dbus.start();
+    theme.start();
+    mpris.start();
+    messages.start();
+    remote.start();
+    tray.start();
+    services.night.start();
+    services.sleep.start();
+    bluetooth.start();
+    try toasts.start();
+    try panels.start();
+    try osd.start();
+    config.follow() catch |err| std.log.warn("changed settings need a restart: {t}", .{err});
+    backlight.start() catch |err| std.log.warn("brightness: {t}", .{err});
+    osd.light(); // from here on, only a change shows
+
+    try globals.connect();
+    try loop.run();
+}
+
+fn redraw() void {
+    bar.draw();
+    panels.draw();
+    toasts.draw();
+}
+
+/// The message about a mistake in the settings, while there is one.
+var mistake: ?u32 = null;
+
+fn configChanged() void {
+    if (config.problem) |why| {
+        mistake = messages.tell(mistake, "Your settings weren't applied", why) catch null;
+        return;
+    }
+    if (mistake) |id| if (messages.byId(id)) |m| messages.remove(m);
+    mistake = null;
+
+    useColors();
+    redraw();
+    apps.update();
+}
+
+fn useColors() void {
+    const of = struct {
+        fn of(str: ?[]const u8) ?draw.canvas.Color {
+            return .hex(config.color(str orelse return null).?); // checked when it was read
+        }
+    }.of;
+    theme.use(config.now.theme, of(config.now.primary), of(config.now.secondary));
+}
+
+fn picturesChanged() void {
+    toasts.picturesChanged();
+    panels.draw();
+    trayChanged();
+}
+
+fn trayChanged() void {
+    bar.draw();
+    apps.update();
+}
+
+fn volumeChanged() void {
+    redraw();
+    osd.sound();
+}
+
+fn outputReady(o: *globals.Output) void {
+    wallpaper.ensure(o);
+    bar.ensure(o);
+}
+
+fn outputGone(o: *globals.Output) void {
+    panels.forget(o);
+    toasts.forget(o);
+    osd.forget(o);
+    power.forget(o);
+    wallpaper.remove(o);
+    bar.remove(o);
 }
