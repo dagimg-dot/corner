@@ -16,11 +16,12 @@ const protocols = [_][]const u8{
 
 /// The folders of `src`, and what each may use. An import that isn't here
 /// doesn't compile, so the services can't draw and the lock can't break with a panel.
-const Layer = enum { platform, draw, services };
+const Layer = enum { platform, draw, services, lock };
 const uses = std.enums.directEnumArray(Layer, []const Layer, 0, .{
     .platform = &.{},
     .draw = &.{.platform},
     .services = &.{ .platform, .draw },
+    .lock = &.{ .platform, .draw, .services },
 });
 
 pub fn build(b: *std.Build) void {
@@ -61,6 +62,13 @@ pub fn build(b: *std.Build) void {
 
     layers.get(.services).addCSourceFile(.{ .file = b.path("src/services/volume.c"), .flags = &.{"-Wall"} });
     layers.get(.services).linkSystemLibrary("libpulse", .{});
+
+    const test_pam = b.option([]const u8, "test-pam", "FOR TESTS ONLY: check passwords with the rules in this folder");
+    if (test_pam) |dir| std.debug.print("\n!!! TEST BUILD: ANYONE CAN UNLOCK IT. Passwords are checked with {s}. Never install this.\n\n", .{dir});
+    const options = b.addOptions();
+    options.addOption(?[]const u8, "test_pam", test_pam);
+    layers.get(.lock).addOptions("options", options);
+    layers.get(.lock).linkSystemLibrary("pam", .{});
 
     for (std.enums.values(Layer)) |layer| {
         const tests = b.addTest(.{ .name = @tagName(layer), .root_module = layers.get(layer) });
