@@ -139,6 +139,10 @@ const Bar = struct {
     ws_w: [MAX_WS]Spring = @splat(.at(WS)),
     /// Scroll distance not yet turned into volume steps.
     scrolled: f32 = 0,
+    /// How far the bell has turned into the bubble that counts new messages,
+    /// and the count, which stays while the bubble fades.
+    bubble: Spring = .amount,
+    new: usize = 0,
     /// Where each button for the quick panel starts and ends.
     buttons: [4][2]f32 = undefined,
     button_count: usize = 0,
@@ -174,7 +178,7 @@ const Bar = struct {
     }
 
     fn step(s: *Surface, dt: f32) bool {
-        var moving = false;
+        var moving = of(s).bubble.step(dt);
         for (&of(s).ws_w) |*w| if (w.step(dt)) {
             moving = true;
         };
@@ -311,7 +315,7 @@ const Bar = struct {
             .bluetooth => if (bluetooth.on) ONE else 0,
             .sound => if (volume.state.ready) ONE else 0,
             .battery => if (machine.battery.present) 2 * PAD + (if (machine.battery.charging or machine.battery.plugged) BATTERY_CHARGING else BATTERY) else 0,
-            .messages => if (messages.unread() > 0) ONE + 4 + p.width(.semibold, TEXT, unread(&buf)) else ONE,
+            .messages => ONE,
         };
     }
 
@@ -360,10 +364,39 @@ const Bar = struct {
             .battery => paintBattery(p, x + PAD),
             .messages => {
                 self.item(p, x, w, .{ .click = opener(.notes), .right = toggleQuiet });
-                p.icon(if (messages.quiet) .bell_off else .bell, ICON, middle, MID, t.on);
-                if (messages.unread() > 0) _ = p.write(.semibold, TEXT, x + PAD + ICON + 4, MID, unread(&buf), t.primary);
+                self.paintBell(p, middle);
             },
         }
+    }
+
+    /// The bell, or a bubble with how many messages are new. Both take the same
+    /// room, so nothing in the bar moves when they're read.
+    fn paintBell(self: *Bar, p: Pen, middle: f32) void {
+        const t = theme.now();
+        const new = messages.unread();
+        if (new > 0) self.new = new;
+        self.bubble.target = if (new > 0) 1 else 0;
+
+        const shown = std.math.clamp(self.bubble.x, 0, 1);
+        if (shown < 1) p.icon(if (messages.quiet) .bell_off else .bell, ICON, middle, MID, t.on.alpha(1 - shown));
+        if (shown == 0) return;
+
+        // On whole pixels, like the battery.
+        const body: Rect = .{ .x = p.snap(middle - 9), .y = p.snap(MID - 7.5), .w = p.snap(18), .h = p.snap(13) };
+        const col = (if (messages.quiet) t.on.alpha(0.3) else t.primary).alpha(shown);
+        p.box(body, 4, col);
+
+        // The tail, a row of pixels at a time: each a little shorter.
+        const rows = @round(3 * p.s);
+        var i: f32 = 0;
+        while (i < rows) : (i += 1) {
+            p.box(.{ .x = body.x + p.snap(4), .y = body.y + body.h + i / p.s, .w = 3.5 * (1 - (i + 0.5) / rows), .h = 1 / p.s }, 0, col);
+        }
+
+        // The list keeps 50 messages, so two digits are enough.
+        var buf: [3]u8 = undefined;
+        const count = std.fmt.bufPrint(&buf, "{d}", .{self.new}) catch "";
+        p.writeMid(.semibold, 10.5, body.x + body.w / 2, body.y + body.h / 2, count, (if (messages.quiet) t.on else t.on_primary).alpha(shown));
     }
 
     fn workspacesWidth(self: *Bar) f32 {
@@ -455,10 +488,6 @@ fn song(buf: []u8) ?[]const u8 {
     if (player.status == .stopped or player.title.len == 0) return null;
     if (player.artist.len == 0) return player.title.text();
     return std.fmt.bufPrint(buf, "{s} – {s}", .{ player.title.text(), player.artist.text() }) catch player.title.text();
-}
-
-fn unread(buf: []u8) []const u8 {
-    return std.fmt.bufPrint(buf, "{d}", .{messages.unread()}) catch "";
 }
 
 /// How full the battery is: a number on a body that fills up, in two strengths of one colour.
