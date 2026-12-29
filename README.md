@@ -85,3 +85,7 @@ src/
 ## Credits
 
 [Geist](https://github.com/vercel/geist-font) (OFL) is built in. The earbud commands were learned from omarchy-nothing-ear, omarchy-nothing-control and omarchy-headphones (all MIT). The wallpaper in the screenshot is by Sebastian Svenson on Unsplash.
+
+## License
+
+[MIT](LICENSE), for Corner's own code. Geist is under the [SIL Open Font License](src/draw/geist-license.txt), and each file in `protocols/` carries its own.
