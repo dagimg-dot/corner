@@ -14,7 +14,7 @@ const Message = messages.Message;
 const mpris = @import("services").mpris;
 const clock = @import("services").clock;
 const Spring = @import("draw").spring.Spring;
-const controls = @import("controls.zig");
+const controls = @import("ui").controls;
 
 const gpa = std.heap.c_allocator;
 

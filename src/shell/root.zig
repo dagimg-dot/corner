@@ -24,13 +24,13 @@ const messages = services.messages;
 const upower = services.upower;
 const tray = services.tray;
 const backlight = services.backlight;
-const cards = @import("ui").cards;
+const cards = @import("messages/cards.zig");
 const bar = @import("bar.zig");
 const osd = @import("osd.zig");
 const panels = @import("panels.zig");
 const apps = @import("panels/tray.zig");
 const power = @import("power.zig");
-const toasts = @import("toasts.zig");
+const popups = @import("messages/popups.zig");
 const wallpaper = @import("wallpaper.zig");
 pub const remote = @import("remote.zig");
 
@@ -79,7 +79,7 @@ pub fn run() !void {
     bluetooth.start();
     upower.start();
     try bar.start();
-    try toasts.start();
+    try popups.start();
     try panels.start();
     try osd.start();
     config.follow() catch |err| std.log.warn("changed settings need a restart: {t}", .{err});
@@ -95,7 +95,7 @@ pub fn run() !void {
 fn redraw() void {
     bar.draw();
     panels.draw();
-    toasts.draw();
+    popups.draw();
 }
 
 /// The message about a mistake in the settings, while there is one.
@@ -129,7 +129,7 @@ fn configChanged() void {
 /// Another font or other icons.
 fn customChanged() void {
     picturesChanged(); // sizes are different too
-    toasts.draw();
+    popups.draw();
     if (config.problem == null) tellMistake(); // that one has been told
 }
 
@@ -143,7 +143,7 @@ fn useColors() void {
 }
 
 fn picturesChanged() void {
-    toasts.picturesChanged();
+    popups.picturesChanged();
     panels.draw();
     trayChanged(); // draws the bar too
 }
@@ -165,7 +165,7 @@ fn outputReady(o: *globals.Output) void {
 
 fn outputGone(o: *globals.Output) void {
     panels.forget(o);
-    toasts.forget(o);
+    popups.forget(o);
     osd.forget(o);
     power.forget(o);
     wallpaper.remove(o);

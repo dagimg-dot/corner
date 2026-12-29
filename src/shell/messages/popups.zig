@@ -13,8 +13,8 @@ const surface = @import("draw").surface;
 const Surface = surface.Surface;
 const Pen = surface.Pen;
 const Spring = @import("draw").spring.Spring;
-const cards = @import("ui").cards;
-const bar = @import("bar.zig");
+const cards = @import("cards.zig");
+const bar = @import("../bar.zig");
 
 const gpa = std.heap.c_allocator;
 

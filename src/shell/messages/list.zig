@@ -12,8 +12,8 @@ const controls = @import("ui").controls;
 const theme = @import("draw").theme;
 const messages = @import("services").messages;
 const Message = messages.Message;
-const cards = @import("ui").cards;
-const toasts = @import("../toasts.zig");
+const cards = @import("cards.zig");
+const popups = @import("popups.zig");
 const panels = @import("../panels.zig");
 
 const gpa = std.heap.c_allocator;
@@ -116,7 +116,7 @@ fn opened(_: panels.Kind) void {
     place = .{};
     messages.reading = true;
     messages.markRead();
-    toasts.hideAll();
+    popups.hideAll();
 }
 
 fn closed() void {

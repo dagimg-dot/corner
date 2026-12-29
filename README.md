@@ -48,7 +48,7 @@ src/
 ├── draw/       shapes, text, pictures, colours, movement, surfaces
 ├── services/   what goes on in the system; keeps state, never draws
 ├── ui/         pieces shared by parts of the shell
-├── shell/      bar, messages, tray, popups, power menu, wallpaper, panels/
+├── shell/      bar, popups, power menu, wallpaper, messages/, panels/
 └── lock/       the lock screen
 ```
 
