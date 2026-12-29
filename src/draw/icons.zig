@@ -62,6 +62,9 @@ pub const Icon = enum {
     cpu,
     device_speaker,
     download,
+    earbud_left,
+    earbud_right,
+    earbuds_case,
     globe,
     headphones,
     keyboard,
@@ -76,6 +79,9 @@ pub const Icon = enum {
     mouse,
     music,
     next,
+    noise_cancelling,
+    noise_off,
+    noise_transparency,
     pause,
     phone,
     photo,
@@ -168,6 +174,19 @@ const drawings: std.enums.EnumArray(Icon, []const Part) = .init(.{
         .{ .faint_line, .{ .path = "M3.75 15.5V17.75A2.5 2.5 0 0 0 6.25 20.25H17.75A2.5 2.5 0 0 0 20.25 17.75V15.5" } },
         .{ .line, .{ .path = "M12 3.5V14.75M7.5 10.25L12 14.75L16.5 10.25" } },
     },
+    .earbud_left = &.{
+        .{ .shape, .{ .path = "M6.15 6.15C6.15 3.22 8.18 1.2 10.88 1.2C13.8 1.2 15.6 3.22 15.6 5.92C15.6 8.85 13.57 10.65 10.65 10.65V20.55A2.25 2.25 0 0 1 6.15 20.55Z" } },
+        .{ .shape, .{ .path = "M16.27 3C18.07 3.09 19.43 4.35 19.43 5.97C19.43 7.59 18.07 8.85 16.27 8.94C17.18 7.27 17.18 4.66 16.27 3Z" } },
+    },
+    .earbud_right = &.{
+        .{ .shape, .{ .path = "M17.85 6.15C17.85 3.22 15.82 1.2 13.12 1.2C10.2 1.2 8.4 3.22 8.4 5.92C8.4 8.85 10.43 10.65 13.35 10.65V20.55A2.25 2.25 0 0 0 17.85 20.55Z" } },
+        .{ .shape, .{ .path = "M7.72 3C5.92 3.09 4.58 4.35 4.58 5.97C4.58 7.59 5.92 8.85 7.72 8.94C6.83 7.27 6.83 4.66 7.72 3Z" } },
+    },
+    .earbuds_case = &.{
+        .{ .shape, .{ .path = "M6.08 4.34H17.92A4.88 4.88 0 0 1 22.8 9.21V14.79A4.88 4.88 0 0 1 17.92 19.66H6.08A4.88 4.88 0 0 1 1.2 14.79V9.21A4.88 4.88 0 0 1 6.08 4.34Z" } },
+        .{ .cut_shape, .{ .box = .{ 1.2, 10.02, 22.8, 10.5, 0 } } },
+        .{ .cut_shape, .{ .box = .{ 9.91, 9.56, 14.09, 10.95, 0.7 } } },
+    },
     .globe = &.{
         .{ .faint_shape, .{ .disc = .{ 12, 12, 8.75 } } },
         .{ .line, .{ .path = "M3.25 12A8.75 8.75 0 1 1 20.75 12A8.75 8.75 0 1 1 3.25 12ZM3.75 12H20.25" } },
@@ -237,6 +256,20 @@ const drawings: std.enums.EnumArray(Icon, []const Part) = .init(.{
     .next = &.{
         .{ .body, .{ .path = "M4.25 6.05C4.25 4.6 5.85 3.7 7.05 4.5L15.3 10.35C16.45 11.15 16.45 12.85 15.3 13.65L7.05 19.5C5.85 20.3 4.25 19.4 4.25 17.95Z" } },
         .{ .faint_line, .{ .path = "M19.75 5V19" } },
+    },
+    .noise_cancelling = &.{
+        .{ .shape, .{ .disc = .{ 12, 12, 3.2 } } },
+        .{ .line, .{ .disc = .{ 12, 12, 8 } } },
+        .{ .line, .{ .disc = .{ 12, 12, 8.8 } } },
+    },
+    .noise_off = &.{
+        .{ .shape, .{ .disc = .{ 12, 12, 3.2 } } },
+        .{ .faint_line, .{ .disc = .{ 12, 12, 8.4 } } },
+    },
+    .noise_transparency = &.{
+        .{ .shape, .{ .disc = .{ 12, 12, 3.2 } } },
+        .{ .line, .{ .path = "M7.4 7.2A6.6 6.6 0 0 0 7.4 16.8M16.6 7.2A6.6 6.6 0 0 1 16.6 16.8" } },
+        .{ .faint_line, .{ .path = "M5.1 5A10.5 10.5 0 0 0 5.1 19M18.9 5A10.5 10.5 0 0 1 18.9 19" } },
     },
     .pause = &.{
         .{ .body, .{ .box = .{ 5.75, 4.25, 9.75, 19.75, 1.25 } } },

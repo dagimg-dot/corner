@@ -45,43 +45,30 @@ pub fn slider(p: Pen, x: f32, cy: f32, w: f32, value: f32, move: *const fn (usiz
     p.box(.{ .x = knob - KNOB, .y = cy - KNOB, .w = 2 * KNOB, .h = 2 * KNOB }, KNOB, t.primary);
 }
 
-/// How tall `choices` is.
-pub const CHOICES: f32 = 38;
+/// How tall `choices` is, without and with icons.
+pub const CHOICES: f32 = 40;
+pub const TALL_CHOICES: f32 = 64;
 
 /// A few words side by side of which one is chosen, `w` wide with the top left
-/// at the pen. A click gets the number of the word. They're equally wide, unless
-/// one wouldn't fit: then each gets its word's width and an equal share of the rest.
-/// `at` is the number of the chosen one; 0.5 is halfway from the first to the second.
-pub fn choices(p: Pen, w: f32, words: []const []const u8, at: ?f32, back: Color, click: *const fn (usize) void) void {
+/// at the pen, each with its icon above it if there are any. A click gets the
+/// number of the word. `at` is the number of the chosen one; 0.5 is halfway from
+/// the first to the second.
+pub fn choices(p: Pen, w: f32, words: []const []const u8, icons: []const text.Icon, at: ?f32, back: Color, click: *const fn (usize) void) void {
     const t = theme.now();
-    p.box(.{ .x = 0, .y = 0, .w = w, .h = CHOICES }, 5, back);
+    const h = if (icons.len > 0) TALL_CHOICES else CHOICES;
+    p.box(.{ .x = 0, .y = 0, .w = w, .h = h }, 5, back);
 
-    const n: f32 = @floatFromInt(words.len);
-    const room = w - 6 - 2 * (n - 1);
-    var all: f32 = 0;
-    var widest: f32 = 0;
-    for (words) |word| {
-        const one = p.width(.medium, 13, word);
-        all += one;
-        widest = @max(widest, one);
-    }
-    const equal = widest + 8 <= room / n;
+    const each = (w - 8) / @as(f32, @floatFromInt(words.len));
+    if (at) |n| p.box(.{ .x = 4 + n * each, .y = 4, .w = each, .h = h - 8 }, 3, t.hover);
 
-    var places: [8]Rect = undefined;
-    var lit: Rect = .{ .x = 0, .y = 3, .w = 0, .h = CHOICES - 6 };
-    var x: f32 = 3;
-    for (words, places[0..words.len], 0..) |word, *r, i| {
-        const each = if (equal) room / n else p.width(.medium, 13, word) + (room - all) / n;
-        r.* = .{ .x = x, .y = 3, .w = each, .h = CHOICES - 6 };
-        x += each + 2;
-        lit.x += r.x * nearness(at, i);
-        lit.w += r.w * nearness(at, i);
-    }
-    if (at != null) p.box(lit, 3, t.hover);
-
-    for (words, places[0..words.len], 0..) |word, r, i| {
+    for (words, 0..) |word, i| {
+        const r: Rect = .{ .x = 4 + @as(f32, @floatFromInt(i)) * each, .y = 4, .w = each, .h = h - 8 };
+        const cx = r.x + r.w / 2;
+        const near = nearness(at, i);
         const over = p.hit(r, .{ .click = click, .arg = i });
-        p.writeMid(.medium, 13, r.x + r.w / 2, r.y + r.h / 2, word, if (over) t.on else t.muted.mix(t.on, nearness(at, i)));
+
+        if (icons.len > 0) p.icon(icons[i], 20, cx, 23, if (over) t.on else t.muted.mix(t.primary, near));
+        p.writeMidFit(.medium, 13, cx, if (icons.len > 0) 46 else h / 2, each - 8, word, if (over) t.on else t.muted.mix(t.on, near));
     }
 }
 
