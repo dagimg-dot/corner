@@ -1,60 +1,87 @@
-# Corner
+<div align="center">
 
-A desktop shell for niri in Zig, drawn by hand without a toolkit: bar, panels, notifications, tray, wallpaper, volume and brightness popup, power menu and lock screen.
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+<img src="assets/logo-light.svg" height="60" alt="Corner">
+</picture>
 
-## Run
+<br>
 
-```bash
-PATH=$HOME/.zvm/0.17.0:$PATH zig build run -Doptimize=ReleaseFast
+<img src="assets/screenshot.webp" alt="Four of Corner\'s panels below its bar: the calendar with Gregorian and Ethiopian dates, the quick panel with switches, volume and brightness, the music panel, and the activity panel" width="880">
+
+<p><strong>A small, fast desktop shell for niri.</strong><br>
+Everything on screen is drawn in Zig, without Qt or GTK.</p>
+
+</div>
+
+## Features
+
+| | |
+|---|---|
+| **Bar** | Time, music, workspaces, background apps and system icons, in the order you like. |
+| **Quick panel** | Wi-Fi, Bluetooth, sound, battery, night light and more. Cards grow into their details. |
+| **Wi-Fi** | Shows whether the router or the internet is slow, and shares your network as a QR code. |
+| **Bluetooth** | Charge, noise control and low delay for Nothing and CMF earbuds. |
+| **Sound** | Volume, mute and output for each app. |
+| **Battery** | The last 24 hours, health, and a charge limit where the laptop allows it. |
+| **Notifications** | Grouped by person and stacked by app. Never written to disk. |
+| **Calendar** | Gregorian and Ethiopian, side by side. |
+| **Activity** | Every core, memory, network, disk, fans and power. |
+| **Lock screen** | A process of its own, so a crash leaves the screen locked. |
+| **Looks** | Two themes, light and dark, your own colours, font and icons. |
+
+It also draws the wallpaper, the volume and brightness popup, and the power menu.
+
+## Install
+
+It needs niri and Zig 0.17.
+
+```sh
+zig build install -Doptimize=ReleaseFast --prefix ~/.local
+install -Dm644 extras/corner.service -t ~/.config/systemd/user/
+systemctl --user enable --now corner
 ```
 
-Debug builds draw about 10x slower. `extras/corner.service` starts it at login.
+<details>
+<summary>Packages it uses</summary>
+
+- **To build:** wayland, wayland-scanner, freetype2, libxkbcommon, libsystemd, libpulse, pam
+- **To run:** networkmanager, bluez-utils, upower, brightnessctl, pipewire, wireplumber, wlsunset, ffmpeg, librsvg, fontconfig, iproute2, iputils, qrencode, noto-fonts
+- **Lock clock:** SF Pro Display in `/usr/share/fonts/apple-fonts`
+
+</details>
+
+## Use
 
 | Command | Does |
 |---|---|
 | `corner open PANEL` | opens or closes `calendar`, `music`, `quick`, `wifi`, `bluetooth`, `sound`, `battery`, `notes`, `system`, `tray` or `pinned` |
-| `corner wallpaper FILE [OUTPUT]` | changes the wallpaper and remembers it |
+| `corner wallpaper FILE [OUTPUT]` | changes the wallpaper |
 | `corner lock` | locks |
 | `corner sleep` | locks, then suspends |
-| `zig build test` | runs the unit tests |
 
-For the blurred wallpaper in niri's overview, add `layer-rule { match namespace="^corner-backdrop"; place-within-backdrop true; }` to its config.
+For settings, copy [`config.zon`](src/platform/config.zon) to `~/.config/corner/`. It explains itself and applies when saved.
 
-## Settings
+For the blurred wallpaper in niri's overview, add this to niri's config:
 
-```bash
-mkdir -p ~/.config/corner && cp src/platform/config.zon ~/.config/corner/
+```kdl
+layer-rule { match namespace="^corner-backdrop"; place-within-backdrop true; }
 ```
 
-Theme, colours, font, icons and the bar's pieces. The file explains itself and applies when saved.
-
-## Code
+## Development
 
 ```text
 src/
-├── main.zig    picks what to run
-├── platform/   Wayland, the bus, the event loop, programs, settings
-├── draw/       shapes, text, icons, colours, movement, surfaces
-├── services/   what goes on in the system; keeps state, never draws
-├── ui/         buttons, sliders, rows; knows nothing of what they show
-├── shell/      bar, popups, power menu, wallpaper, messages/, panels/
-└── lock/       the lock screen, a process of its own
+├── platform/   Wayland, the bus, the event loop, settings
+├── draw/       shapes, text, icons, colours, movement
+├── services/   what goes on in the system; never draws
+├── ui/         buttons, sliders, rows
+├── shell/      bar, panels, messages, popups, wallpaper
+└── lock/       the lock screen
 ```
 
-`build.zig` lists which folder may use which; anything else doesn't compile.
+`build.zig` lists which folder may use which; anything else doesn't compile. `zig build test` runs the tests.
 
-| To add | Touch |
-|---|---|
-| a panel | a file in `shell/panels/`, its name in `shell/panels.zig` |
-| a piece of the bar | its name in `platform/config.zig`, its width and drawing in `shell/bar.zig` |
-| a service | a file in `services/`, its name in `services/root.zig`, its `start` and `changed` in `shell/root.zig` |
+## Credits
 
-`-Dtest-pam=DIR` makes a build that anyone can unlock, for testing the lock in a nested niri. Never install it.
-
-## Needs
-
-- **Build:** zig 0.17, wayland, wayland-scanner, freetype2, libxkbcommon, libsystemd, libpulse, pam
-- **Run:** networkmanager, bluez-utils, upower, brightnessctl, pipewire, wireplumber, wlsunset, ffmpeg, librsvg, fontconfig, iproute2, iputils, qrencode, `noto-fonts`
-- **Lock clock:** SF Pro Display in `/usr/share/fonts/apple-fonts`
-
-Geist (OFL) is built in. The earbud commands were learned from omarchy-nothing-ear, omarchy-nothing-control and omarchy-headphones (all MIT).
+[Geist](https://github.com/vercel/geist-font) (OFL) is built in. The earbud commands were learned from omarchy-nothing-ear, omarchy-nothing-control and omarchy-headphones (all MIT). The wallpaper in the screenshot is by Sebastian Svenson on Unsplash.
