@@ -1,0 +1,457 @@
+//! One slim bar per output, floating like a window. The person's settings say
+//! which pieces it has and where.
+//! Laid out in logical points and drawn at the output's scale.
+const std = @import("std");
+const wl = @import("platform").wl;
+const canvas = @import("draw").canvas;
+const Color = canvas.Color;
+const Rect = canvas.Rect;
+const text = @import("draw").text;
+const Icon = text.Icon;
+const config = @import("platform").config;
+const Piece = config.Piece;
+const globals = @import("platform").globals;
+const surface = @import("draw").surface;
+const Surface = surface.Surface;
+const Pen = surface.Pen;
+const Spring = @import("draw").spring.Spring;
+const theme = @import("draw").theme;
+const niri = @import("services").niri;
+const mpris = @import("services").mpris;
+const messages = @import("services").messages;
+const clock = @import("services").clock;
+const machine = @import("services").machine;
+const volume = @import("services").volume;
+const network = @import("services").network;
+const bluetooth = @import("services").bluetooth;
+const controls = @import("ui").controls;
+const panels = @import("panels.zig");
+const apps = @import("panels/tray.zig");
+const tray = @import("services").tray;
+
+const gpa = std.heap.c_allocator;
+
+// ---- look (logical points) ----
+
+/// The gap and corners niri gives windows (`gaps`, `geometry-corner-radius`).
+pub const GAP = 4;
+const CORNER: f32 = 2;
+const BAR_H = 26;
+/// The surface covers the gap too, so the screen's very edge is clickable.
+pub const SURFACE_H = GAP + BAR_H;
+const MID: f32 = GAP + BAR_H / 2;
+const EDGE: f32 = GAP + 3;
+/// Space inside a clickable piece, left and right of its content.
+const PAD = 8;
+const ITEM_H: f32 = 20;
+const RADIUS: f32 = 5;
+
+const TEXT = 12.5;
+const ICON = 15;
+/// A piece with only an icon.
+const ONE: f32 = ICON + 2 * PAD;
+/// Between the pieces on the left and in the middle.
+const SIDE_GAP: f32 = 4;
+const MUSIC_MAX: f32 = 260;
+/// The battery and the space after it.
+const BATTERY: f32 = 24 + 5;
+/// An icon with its level.
+const METER: f32 = ICON + 4 + 4;
+const METER_GAP: f32 = 10;
+
+const WS: f32 = 20;
+const WS_ON: f32 = 30;
+const WS_GAP: f32 = 4;
+const MAX_WS = 24;
+
+const VOLUME_STEP: f32 = 0.02;
+/// One notch of a wheel.
+const SCROLL_STEP: f32 = 45;
+
+var bars: std.ArrayList(*Bar) = .empty;
+
+/// Puts a bar on an output that has none yet.
+pub fn ensure(o: *globals.Output) void {
+    for (bars.items) |b| if (b.on.output == o) return b.on.draw(); // its scale may be new
+    if (o.name_len == 0) return;
+    const b = Bar.create(o) catch |err| return std.log.err("bar on {s}: {t}", .{ o.nameText(), err });
+    bars.append(gpa, b) catch b.destroy();
+}
+
+pub fn remove(o: *globals.Output) void {
+    for (bars.items, 0..) |b, i| if (b.on.output == o) {
+        const stay = awake();
+        _ = bars.swapRemove(i);
+        if (stay) stayAwake(true); // on another bar, before this one goes
+        return b.destroy();
+    };
+}
+
+pub fn draw() void {
+    for (bars.items) |b| b.on.draw();
+}
+
+fn barOn(o: *globals.Output) ?*Bar {
+    for (bars.items) |b| if (b.on.output == o) return b;
+    return null;
+}
+
+/// The middle of the piece that opens `kind`, on the bar of this output.
+pub fn middleOf(kind: panels.Kind, o: *globals.Output) ?f32 {
+    const b = barOn(o) orelse return null;
+    return switch (kind) {
+        inline else => |k| b.on.middleOf(opener(k)),
+    };
+}
+
+/// How wide an output is, in points. Null while it has no bar.
+pub fn widthOn(o: *globals.Output) ?f32 {
+    const b = barOn(o) orelse return null;
+    return if (b.on.w > 0) @floatFromInt(b.on.w) else null;
+}
+
+/// The buffer pixels in a point, on this output.
+pub fn scaleOf(o: *globals.Output) f32 {
+    return if (barOn(o)) |b| b.on.scale() else @floatFromInt(o.scale);
+}
+
+// ---- staying awake: the bar is the one surface that is always there ----
+
+var inhibitor: ?*wl.Proxy = null;
+
+pub fn awake() bool {
+    return inhibitor != null;
+}
+
+pub fn stayAwake(on: bool) void {
+    if (inhibitor) |i| wl.destroy(i, 0);
+    inhibitor = null;
+    const mgr = globals.idle_mgr orelse return;
+    if (on and bars.items.len > 0) inhibitor = wl.idleInhibit(mgr, bars.items[0].on.proxy);
+}
+
+const Bar = struct {
+    on: Surface,
+    ws_w: [MAX_WS]Spring = @splat(.at(WS)),
+    /// Scroll distance not yet turned into volume steps.
+    scrolled: f32 = 0,
+
+    const view: surface.View = .{ .paint = paint, .step = step, .scroll = scroll, .closed = closed };
+
+    fn create(output: *globals.Output) !*Bar {
+        const self = try gpa.create(Bar);
+        errdefer gpa.destroy(self);
+        self.* = .{ .on = undefined };
+        try self.on.init(&view, .{
+            .name = "corner",
+            .output = output,
+            .anchor = wl.ANCHOR_TOP | wl.ANCHOR_LEFT | wl.ANCHOR_RIGHT,
+            .w = 0,
+            .h = SURFACE_H,
+            .zone = SURFACE_H,
+        });
+        return self;
+    }
+
+    fn destroy(self: *Bar) void {
+        self.on.deinit();
+        gpa.destroy(self);
+    }
+
+    fn of(s: *Surface) *Bar {
+        return @fieldParentPtr("on", s);
+    }
+
+    fn closed(s: *Surface) void {
+        remove(s.output);
+    }
+
+    fn step(s: *Surface, dt: f32) bool {
+        var moving = false;
+        for (&of(s).ws_w) |*w| if (w.step(dt)) {
+            moving = true;
+        };
+        return moving;
+    }
+
+    // ---- layout + paint ----
+
+    fn workspaces(self: *const Bar, out: *[MAX_WS]niri.Workspace) []niri.Workspace {
+        var n: usize = 0;
+        for (niri.workspaces()) |w| {
+            if (n == MAX_WS) break;
+            if (std.mem.eql(u8, w.outputName(), self.on.output.nameText())) {
+                out[n] = w;
+                n += 1;
+            }
+        }
+        return out[0..n];
+    }
+
+    /// Makes `x`..`x + w` react to the pointer, lit up while it's there.
+    fn item(self: *Bar, p: Pen, x: f32, w: f32, hit: surface.Hit) void {
+        const all: f32 = @floatFromInt(self.on.w);
+        // The corners of the screen belong to the first and last piece.
+        const from = if (x <= EDGE) 0 else x;
+        const to = if (x + w >= all - EDGE - 0.1) all else x + w;
+
+        var h = hit;
+        if (h.arg == 0) h.arg = @intFromPtr(self);
+        if (p.hit(.{ .x = from, .y = 0, .w = to - from, .h = SURFACE_H }, h)) {
+            p.box(.{ .x = x, .y = MID - ITEM_H / 2, .w = w, .h = ITEM_H }, RADIUS, theme.now().hover);
+        }
+    }
+
+    fn paint(s: *Surface, p: Pen) void {
+        const self = of(s);
+        p.box(.{ .x = GAP, .y = GAP, .w = @as(f32, @floatFromInt(s.w)) - 2 * GAP, .h = BAR_H }, CORNER, theme.now().surface);
+
+        const all: f32 = @floatFromInt(s.w);
+        const left = self.measure(p, config.now.left, SIDE_GAP);
+        const center = self.measure(p, config.now.center, SIDE_GAP);
+        const right = self.measure(p, config.now.right, 0);
+
+        self.paintSide(p, &left, EDGE);
+        self.paintSide(p, &right, all - EDGE - right.total);
+        // In the middle, unless a long side needs the room.
+        self.paintSide(p, &center, @max(@min((all - center.total) / 2, all - EDGE - right.total - SIDE_GAP - center.total), EDGE + left.total + SIDE_GAP));
+    }
+
+    /// The pieces of the left, the middle or the right.
+    const Side = struct {
+        pieces: []const Piece,
+        gap: f32,
+        /// 0 for one that has nothing to show.
+        w: [std.enums.values(Piece).len]f32 = undefined,
+        total: f32 = 0,
+    };
+
+    fn measure(self: *Bar, p: Pen, pieces: []const Piece, gap: f32) Side {
+        var side: Side = .{ .pieces = pieces, .gap = gap };
+        for (pieces, 0..) |piece, i| {
+            side.w[i] = self.widthOf(p, piece);
+            if (side.w[i] > 0) side.total += side.w[i] + if (side.total > 0) gap else 0;
+        }
+        return side;
+    }
+
+    fn paintSide(self: *Bar, p: Pen, side: *const Side, from: f32) void {
+        var x = from;
+        for (side.pieces, 0..) |piece, i| if (side.w[i] > 0) {
+            self.paintPiece(p, piece, x, side.w[i]);
+            x += side.w[i] + side.gap;
+        };
+    }
+
+    fn widthOf(self: *Bar, p: Pen, piece: Piece) f32 {
+        var buf: [300]u8 = undefined;
+        return switch (piece) {
+            .clock => clockWidth(p),
+            .music => if (song(&buf)) |s| ONE + 6 + @min(p.width(.text, TEXT, s), MUSIC_MAX) else 0,
+            .workspaces => self.workspacesWidth(),
+            .pinned => if (apps.pinned() != null) ONE else 0,
+            .tray, .wifi => ONE,
+            .system => 2 * PAD + 2 * METER + METER_GAP,
+            .bluetooth => if (bluetooth.on) ONE else 0,
+            .sound => if (volume.state.ready) ONE else 0,
+            .battery => if (machine.battery.present) 2 * PAD + BATTERY + p.width(.text, TEXT, charge(&buf)) else 0,
+            .messages => if (messages.unread() > 0) ONE + 4 + p.width(.semibold, TEXT, unread(&buf)) else ONE,
+        };
+    }
+
+    fn paintPiece(self: *Bar, p: Pen, piece: Piece, x: f32, w: f32) void {
+        const t = theme.now();
+        const middle = x + PAD + ICON / 2;
+        var buf: [300]u8 = undefined;
+
+        switch (piece) {
+            .clock => {
+                self.item(p, x, w, .{ .click = opener(.calendar) });
+                paintClock(p, x + PAD);
+            },
+            .music => {
+                self.item(p, x, w, .{ .click = opener(.music), .right = controls.playPause });
+                const playing = if (mpris.current()) |player| player.status == .playing else false;
+                p.icon(if (playing) .music else .pause, ICON, middle, MID, t.primary);
+                _ = p.writeFit(.text, TEXT, x + PAD + ICON + 6, MID, MUSIC_MAX, song(&buf) orelse "", t.on);
+            },
+            .workspaces => self.paintWorkspaces(p, x),
+            .pinned => {
+                self.item(p, x, w, .{ .click = openPinned, .right = opener(.pinned) });
+                if (apps.pinned()) |app| apps.paintIcon(p, app, 16, middle, MID);
+            },
+            .tray => {
+                self.item(p, x, w, .{ .click = opener(.tray) });
+                p.icon(.chevron_down, ICON, middle, MID, t.muted);
+            },
+            .system => {
+                self.item(p, x, w, .{ .click = opener(.system) });
+                paintMeters(p, x + PAD);
+            },
+            .bluetooth => {
+                self.item(p, x, w, .{ .click = opener(.quick), .right = opener(.bluetooth) });
+                p.icon(.bluetooth, ICON, middle, MID, if (bluetooth.connected()) t.primary else t.on);
+            },
+            .wifi => {
+                self.item(p, x, w, .{ .click = opener(.quick), .right = opener(.wifi) });
+                const signal = network.signal orelse 0;
+                const icon: Icon = if (network.signal == null) .wifi_off else if (signal < 0.35) .wifi_1 else if (signal < 0.65) .wifi_2 else .wifi;
+                p.icon(icon, ICON, middle, MID, if (network.signal == null) t.muted else t.on);
+            },
+            .sound => {
+                self.item(p, x, w, .{ .click = opener(.quick), .right = opener(.sound) });
+                const sound = volume.state;
+                const icon: Icon = if (sound.muted) .volume_off else if (sound.level < 0.01) .volume_none else if (sound.level < 0.5) .volume_low else .volume;
+                p.icon(icon, ICON, middle, MID, if (sound.muted) t.muted else t.on);
+            },
+            .battery => {
+                self.item(p, x, w, .{ .click = opener(.quick) });
+                paintBattery(p, x + PAD);
+                _ = p.write(.text, TEXT, x + PAD + BATTERY, MID, charge(&buf), t.on);
+            },
+            .messages => {
+                self.item(p, x, w, .{ .click = opener(.notes), .right = toggleQuiet });
+                p.icon(if (messages.quiet) .bell_off else .bell, ICON, middle, MID, t.on);
+                if (messages.unread() > 0) _ = p.write(.semibold, TEXT, x + PAD + ICON + 4, MID, unread(&buf), t.primary);
+            },
+        }
+    }
+
+    fn workspacesWidth(self: *Bar) f32 {
+        var buf: [MAX_WS]niri.Workspace = undefined;
+        var total: f32 = 0;
+        for (self.workspaces(&buf), 0..) |w, i| {
+            self.ws_w[i].target = if (w.active) WS_ON else WS;
+            total += self.ws_w[i].x + WS_GAP;
+        }
+        return @max(total - WS_GAP, 0);
+    }
+
+    fn paintWorkspaces(self: *Bar, p: Pen, from: f32) void {
+        const t = theme.now();
+        var buf: [MAX_WS]niri.Workspace = undefined;
+        var x = from;
+        for (self.workspaces(&buf), 0..) |w, i| {
+            const width = self.ws_w[i].x;
+            self.item(p, x, width, .{ .click = focusWorkspace, .arg = w.id });
+
+            // How far this one is on its way to being the active one.
+            const k = std.math.clamp((width - WS) / (WS_ON - WS), 0, 1);
+            const idle = t.hover.alpha(if (w.occupied) 1 else 0);
+            p.box(.{ .x = x, .y = MID - 9, .w = width, .h = 18 }, RADIUS, idle.mix(t.primary, k));
+
+            var num_buf: [10]u8 = undefined;
+            const num = std.fmt.bufPrint(&num_buf, "{d}", .{w.idx}) catch "";
+            p.writeMid(.semibold, 12, x + width / 2, MID, num, (if (w.occupied) t.on else t.muted).mix(t.on_primary, k));
+            x += width + WS_GAP;
+        }
+    }
+
+    /// Scrolling over the speaker changes the volume.
+    fn scroll(s: *Surface, amount: f32) void {
+        const self = of(s);
+        const hovered = s.hovered orelse return;
+        if (hovered.right != opener(.sound)) return;
+
+        self.scrolled += amount;
+        while (@abs(self.scrolled) >= SCROLL_STEP) {
+            const dir: f32 = if (self.scrolled > 0) -1 else 1;
+            volume.set(volume.state.level + dir * VOLUME_STEP);
+            self.scrolled += dir * SCROLL_STEP;
+        }
+    }
+};
+
+// ---- what the pieces say ----
+
+const CLOCK_GAP: f32 = 10;
+
+const ClockPart = struct { text.Face, []const u8, Color };
+
+/// The time and both dates.
+fn clockParts(bufs: *[3][32]u8) [3]ClockPart {
+    const t = theme.now();
+    const eth = clock.now.ethiopian();
+    return .{
+        .{ .semibold, clock.now.time(&bufs[0]), t.on },
+        .{ .text, clock.now.format("%a, %b %-d", &bufs[1]), t.muted },
+        .{ .text, std.fmt.bufPrint(&bufs[2], "{s} {d}", .{ eth.month, eth.day }) catch "", t.secondary },
+    };
+}
+
+fn clockWidth(p: Pen) f32 {
+    var bufs: [3][32]u8 = undefined;
+    var w: f32 = 2 * PAD - CLOCK_GAP;
+    for (clockParts(&bufs)) |part| w += p.width(part[0], TEXT, part[1]) + CLOCK_GAP;
+    return w;
+}
+
+fn paintClock(p: Pen, from: f32) void {
+    var bufs: [3][32]u8 = undefined;
+    var x = from;
+    for (clockParts(&bufs)) |part| x = p.write(part[0], TEXT, x, MID, part[1], part[2]) + CLOCK_GAP;
+}
+
+/// The song and who plays it; null when nothing is on.
+fn song(buf: []u8) ?[]const u8 {
+    const player = mpris.current() orelse return null;
+    if (player.status == .stopped or player.title.len == 0) return null;
+    if (player.artist.len == 0) return player.title.text();
+    return std.fmt.bufPrint(buf, "{s} – {s}", .{ player.title.text(), player.artist.text() }) catch player.title.text();
+}
+
+fn unread(buf: []u8) []const u8 {
+    return std.fmt.bufPrint(buf, "{d}", .{messages.unread()}) catch "";
+}
+
+fn charge(buf: []u8) []const u8 {
+    return std.fmt.bufPrint(buf, "{d}%", .{machine.battery.percent}) catch "";
+}
+
+fn paintBattery(p: Pen, x: f32) void {
+    const t = theme.now();
+    const bat = machine.battery;
+    const y = MID - 5.5;
+    const level = @as(f32, @floatFromInt(bat.percent)) / 100;
+    const col = if (bat.charging) t.green else if (bat.percent <= 15) t.red else t.on;
+    p.cv.strokeRect(p.px(.{ .x = x + 0.6, .y = y, .w = 20, .h = 11 }), 3 * p.s, 1.2 * p.s, t.muted);
+    p.box(.{ .x = x + 2.6, .y = y + 2, .w = @max(16 * level, 1.5), .h = 7 }, 1.5, col);
+    p.box(.{ .x = x + 21.8, .y = y + 3.5, .w = 1.6, .h = 4 }, 0.8, t.muted);
+}
+
+/// How busy the processor is and how full the memory.
+fn paintMeters(p: Pen, from: f32) void {
+    const t = theme.now();
+    var x = from;
+    for ([_]Icon{ .cpu, .memory }, [_]u8{ machine.load.cpu, machine.load.memory }) |icon, percent| {
+        const h = @max(14 * @as(f32, @floatFromInt(percent)) / 100, 1.5);
+        p.icon(icon, ICON, x + ICON / 2, MID, t.muted);
+        p.box(.{ .x = x + ICON + 4, .y = MID - 7, .w = 4, .h = 14 }, 2, t.hover);
+        p.box(.{ .x = x + ICON + 4, .y = MID + 7 - h, .w = 4, .h = h }, 2, if (percent >= 90) t.red else t.secondary);
+        x += METER + METER_GAP;
+    }
+}
+
+// ---- what the pieces do ----
+
+/// Opens or closes a panel under the bar that `arg` points to.
+fn opener(comptime kind: panels.Kind) *const fn (usize) void {
+    return struct {
+        fn f(arg: usize) void {
+            const b: *Bar = @ptrFromInt(arg);
+            panels.toggle(kind, b.on.output, b.on.middleUnder());
+        }
+    }.f;
+}
+
+fn focusWorkspace(id: usize) void {
+    niri.focusWorkspace(id);
+}
+
+fn toggleQuiet(_: usize) void {
+    messages.setQuiet(!messages.quiet);
+}
+
+fn openPinned(_: usize) void {
+    tray.activate(apps.pinned() orelse return);
+}

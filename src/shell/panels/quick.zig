@@ -1,0 +1,417 @@
+//! The quick panel: battery, six switches, volume and brightness.
+//!
+//! Wi-Fi, Bluetooth and sound have details. Their card grows into them: it
+//! stretches to the full panel while everything around it folds away, and
+//! shrinks back the same way.
+const std = @import("std");
+const surface = @import("draw").surface;
+const Pen = surface.Pen;
+const text = @import("draw").text;
+const Key = @import("platform").keyboard.Key;
+const Spring = @import("draw").spring.Spring;
+const theme = @import("draw").theme;
+const controls = @import("ui").controls;
+const job = @import("platform").job;
+const machine = @import("services").machine;
+const volume = @import("services").volume;
+const network = @import("services").network;
+const bluetooth = @import("services").bluetooth;
+const night = @import("services").night;
+const menu = @import("../power.zig");
+const messages = @import("services").messages;
+const bar = @import("../bar.zig");
+const panels = @import("../panels.zig");
+
+/// The details of one card.
+pub const Page = struct {
+    opened: *const fn () void,
+    refresh: *const fn () void,
+    height: *const fn () f32,
+    paint: *const fn (Pen, f32) void,
+    key: ?*const fn (Key) bool = null,
+};
+
+const pages = std.enums.directEnumArray(Card, Page, 0, .{
+    .wifi = @import("wifi.zig").page,
+    .bluetooth = @import("bluetooth.zig").page,
+    .sound = @import("sound.zig").page,
+});
+
+const Card = enum { wifi, bluetooth, sound };
+
+const INNER: f32 = 324;
+const GAP: f32 = 6;
+const HALF: f32 = (INNER - GAP) / 2;
+const HEAD: f32 = 38;
+const TILE: f32 = 58;
+const LEVEL: f32 = 38;
+/// Of the details; more than that scrolls.
+const LONGEST: f32 = 400;
+
+pub const panel: panels.Panel = .{
+    .w = INNER,
+    .most = TILE + LONGEST + 2 * GAP,
+    .height = height,
+    .paint = paint,
+    .step = step,
+    .grows = true,
+    .opened = opened,
+    .turned = turned,
+    .closed = @import("wifi.zig").forget,
+    .scroll = scroll,
+    .key = key,
+    .second = second,
+};
+
+/// The card that is open, also while it's still closing.
+var page: ?Card = null;
+/// 0 shows all cards, 1 the one that fills the panel.
+var grown: Spring = .amount;
+/// The height of the details.
+var tall: Spring = .{ .x = 0, .target = 0, .pull = 289, .brake = 34, .near = 0.3 };
+var place: controls.Scroll = .{};
+var brightness: ?f32 = null;
+var ticks: u8 = 0;
+
+fn opened(kind: panels.Kind) void {
+    page = null;
+    grown.jump(0);
+    ticks = 0;
+    brightness = machine.brightness();
+    network.refresh();
+    bluetooth.refresh();
+
+    // From a right click in the bar: straight to the details.
+    openCard(cardOf(kind) orelse return);
+    grown.jump(1);
+}
+
+fn turned(kind: panels.Kind) void {
+    if (cardOf(kind)) |card| openCard(card) else grown.target = 0;
+}
+
+fn cardOf(kind: panels.Kind) ?Card {
+    return switch (kind) {
+        .wifi => .wifi,
+        .bluetooth => .bluetooth,
+        .sound => .sound,
+        else => null,
+    };
+}
+
+fn second() void {
+    brightness = machine.brightness();
+    ticks +%= 1;
+    if (ticks % 2 == 0) if (page) |c| pages[@backingInt(c)].refresh();
+    panels.draw();
+}
+
+fn openCard(c: Card) void {
+    page = c;
+    place = .{};
+    pages[@backingInt(c)].opened();
+    grown.target = 1;
+    tall.target = wanted(c);
+    if (grown.x < 0.01) tall.jump(tall.target);
+}
+
+fn toggleCard(arg: usize) void {
+    const c: Card = @fromBackingInt(@intCast(arg));
+    if (page == c and grown.target == 1) grown.target = 0 else openCard(c);
+    panels.draw();
+}
+
+fn wanted(c: Card) f32 {
+    return @min(pages[@backingInt(c)].height() + 16, LONGEST);
+}
+
+fn scroll(amount: f32) void {
+    place.by(amount);
+}
+
+fn key(k: Key) bool {
+    const f = pages[@backingInt(page orelse return false)].key orelse return false;
+    return f(k);
+}
+
+fn step(dt: f32) bool {
+    const growing = grown.step(dt);
+    const resizing = tall.step(dt);
+    if (!growing and grown.x == 0) page = null;
+    return growing or resizing;
+}
+
+// ---- how much room everything has ----
+
+/// How far a card has grown.
+fn growth(c: ?Card) f32 {
+    return if (c != null and page == c) grown.x else 0;
+}
+
+/// What's left of a part that isn't the card that grows.
+fn rest(own: []const Card) f32 {
+    const c = page orelse return 1;
+    return if (std.mem.indexOfScalar(Card, own, c) != null) 1 else 1 - grown.x;
+}
+
+fn pairHeight(own: []const Card) f32 {
+    var most: f32 = 0;
+    for (own) |c| most = @max(most, growth(c));
+    return (TILE + most * tall.x + GAP * (1 - most)) * rest(own);
+}
+
+fn soundHeight() f32 {
+    return (LEVEL + growth(.sound) * (tall.x + 10)) * rest(&.{.sound});
+}
+
+fn height() f32 {
+    // The lists changed: the card follows if it needs more or less room.
+    if (page) |c| if (grown.target == 1) {
+        tall.target = wanted(c);
+    };
+    return (HEAD + GAP + LEVEL) * rest(&.{}) + pairHeight(&.{ .wifi, .bluetooth }) + 2 * pairHeight(&.{}) + soundHeight();
+}
+
+// ---- drawing ----
+
+fn paint(p: Pen) void {
+    const fade = p.cv.fade;
+    const keep = rest(&.{});
+    var y: f32 = 0;
+
+    if (begin(p, y, (HEAD + GAP) * keep, keep, fade)) |before| {
+        defer end(p, before, fade);
+        paintHead(p.at(0, y));
+    }
+    y += (HEAD + GAP) * keep;
+
+    const wifi: []const u8 = if (!network.state.on) "Off" else if (network.state.current()) |n| n.name else "Not connected";
+    const device: []const u8 = if (!bluetooth.on) "Off" else if (bluetooth.devices.len > 0 and bluetooth.devices[0].connected) bluetooth.devices[0].name else "On";
+    y += pair(p, y, fade, .{
+        .{ .icon = .wifi, .title = "Wi-Fi", .on = network.state.on, .detail = wifi, .action = toggleWifi, .card = .wifi },
+        .{ .icon = .bluetooth, .title = "Bluetooth", .on = bluetooth.on, .detail = device, .action = toggleBluetooth, .card = .bluetooth },
+    });
+    y += pair(p, y, fade, .{
+        .{ .icon = .bell_off, .title = "Do not disturb", .on = messages.quiet, .detail = onOff(messages.quiet), .action = toggleQuiet },
+        .{ .icon = .moon, .title = "Night light", .on = night.active(), .detail = night.label(), .action = toggleNight },
+    });
+    y += pair(p, y, fade, .{
+        .{ .icon = .contrast, .title = "Dark mode", .on = theme.is_dark, .detail = onOff(theme.is_dark), .action = toggleDark },
+        .{ .icon = .coffee, .title = "Stay awake", .on = bar.awake(), .detail = onOff(bar.awake()), .action = toggleAwake },
+    });
+
+    const sound = soundHeight();
+    if (begin(p, y, sound, rest(&.{.sound}), fade)) |before| {
+        defer end(p, before, fade);
+        paintSound(p.at(0, y), sound);
+    }
+    y += sound;
+
+    if (brightness) |b| if (begin(p, y, LEVEL * keep, keep, fade)) |before| {
+        defer end(p, before, fade);
+        const q = p.at(0, y);
+        q.icon(.sun, 18, 18, LEVEL / 2, theme.now().on);
+        level(q, 0, b, slideBrightness);
+    };
+}
+
+fn onOff(on: bool) []const u8 {
+    return if (on) "On" else "Off";
+}
+
+/// Clips and fades a part that is folding away. Null when nothing's left of it.
+fn begin(p: Pen, y: f32, h: f32, keep: f32, fade: f32) ?[4]f32 {
+    if (keep < 0.01) return null;
+    p.cv.fade = fade * @max(1 - (1 - keep) * 1.8, 0);
+    return p.clip(.{ .x = 0, .y = y, .w = INNER, .h = h });
+}
+
+fn end(p: Pen, before: [4]f32, fade: f32) void {
+    p.unclip(before);
+    p.cv.fade = fade;
+}
+
+fn paintHead(p: Pen) void {
+    const t = theme.now();
+    const cy = HEAD / 2;
+    const b = machine.battery;
+    if (b.present) {
+        var buf: [48]u8 = undefined;
+        const x = p.write(.semibold, 14, 6, cy, std.fmt.bufPrint(&buf, "{d}%", .{b.percent}) catch "", t.on);
+        _ = p.write(.text, 14, x + 8, cy, batteryText(b, &buf), t.muted);
+    }
+    controls.iconButton(p, .lock, 18, 34, INNER - 55, cy, t.on, lock, 0);
+    controls.iconButton(p, .power, 18, 34, INNER - 18, cy, t.on, power, 0);
+}
+
+fn batteryText(b: machine.Battery, buf: []u8) []const u8 {
+    if (b.full) return "Full";
+    var time_buf: [24]u8 = undefined;
+    const h = b.minutes / 60;
+    const m = b.minutes % 60;
+    const time = (if (h == 0) std.fmt.bufPrint(&time_buf, "{d} min", .{m}) else if (m == 0) std.fmt.bufPrint(&time_buf, "{d} h", .{h}) else std.fmt.bufPrint(&time_buf, "{d} h {d} min", .{ h, m })) catch "";
+    if (b.minutes == 0) return if (b.charging) "Charging" else "On battery";
+    return std.fmt.bufPrint(buf, "{s} {s}", .{ time, if (b.charging) "to full" else "left" }) catch "";
+}
+
+const Tile = struct {
+    icon: text.Icon,
+    title: []const u8,
+    detail: []const u8,
+    on: bool,
+    action: *const fn (usize) void,
+    /// With details: only the icon switches, the rest opens them.
+    card: ?Card = null,
+};
+
+/// Two cards side by side. When one grows, the other gives up its half.
+/// Returns how much room they took.
+fn pair(p: Pen, y: f32, fade: f32, two: [2]Tile) f32 {
+    const cards: []const Card = if (two[0].card != null) &.{ two[0].card.?, two[1].card.? } else &.{};
+    const h = pairHeight(cards);
+    const keep = rest(cards);
+    const before = begin(p, y, h, keep, fade) orelse return h;
+    defer end(p, before, fade);
+
+    const left = growth(two[0].card);
+    const right = growth(two[1].card);
+    const split = HALF + (INNER - HALF) * left - HALF * right;
+    const gap = GAP * (1 - @max(left, right));
+    const part = p.cv.fade;
+    if (split > 1) {
+        p.cv.fade = part * @max(1 - right * 1.8, 0);
+        tile(p.at(0, y), split, two[0]);
+    }
+    const w = INNER - split - gap;
+    if (w > 1) {
+        p.cv.fade = part * @max(1 - left * 1.8, 0);
+        tile(p.at(split + gap, y), w, two[1]);
+    }
+    return h;
+}
+
+fn tile(p: Pen, w: f32, o: Tile) void {
+    const t = theme.now();
+    const amount = growth(o.card);
+    const r: surface.Rect = .{ .x = 0, .y = 0, .w = w, .h = TILE + if (o.card != null and page == o.card) amount * tall.x else 0 };
+    const before = p.clip(r);
+    defer p.unclip(before);
+
+    const head: surface.Rect = .{ .x = 0, .y = 0, .w = w, .h = TILE };
+    const over = p.hit(head, if (o.card) |c| .{ .click = toggleCard, .arg = @backingInt(c) } else .{ .click = o.action });
+    p.box(r, 5, if (over and amount == 0) t.hover else t.raised);
+
+    const square: surface.Rect = .{ .x = 10, .y = 11, .w = 36, .h = 36 };
+    const over_icon = o.card != null and p.hit(square, .{ .click = o.action });
+    const idle = if (over or over_icon) t.on.alpha(0.16) else t.hover;
+    p.box(square, 5, if (!o.on) idle else if (over_icon) t.primary.mix(t.on, 0.15) else t.primary);
+    p.icon(o.icon, 18, 28, 29, if (o.on) t.on_primary else t.on);
+
+    const room = @max(w, HALF) - 56 - @as(f32, if (o.card != null) 28 else 8);
+    _ = p.writeFit(.medium, 13, 56, 20, room, o.title, t.on);
+    _ = p.writeFit(.text, 12, 56, 38, room, o.detail, t.muted);
+    if (o.card) |c| {
+        p.icon(if (amount > 0.5) .chevron_down else .chevron_right, 16, w - 16, 29, t.muted);
+        details(p.at(0, TILE), w, c);
+    }
+}
+
+/// The details below a card's first row. They keep their size; the card
+/// uncovers them.
+fn details(p: Pen, w: f32, c: Card) void {
+    if (page != c or grown.x < 0.02) return;
+    const shown = std.math.clamp((grown.x - 0.3) / 0.6, 0, 1);
+    const fade = p.cv.fade;
+    p.cv.fade = fade * shown;
+    defer p.cv.fade = fade;
+
+    const which = pages[@backingInt(c)];
+    const q, const before = place.begin(p.at(0, (1 - shown) * 10), .{ .x = 8, .y = 0, .w = w - 12, .h = tall.x - 8 }, which.height());
+    defer p.unclip(before);
+    which.paint(q, w - 16);
+}
+
+fn paintSound(p: Pen, h: f32) void {
+    const t = theme.now();
+    const amount = growth(.sound);
+    p.box(.{ .x = 0, .y = 0, .w = INNER, .h = h }, 5, t.raised.alpha(amount));
+
+    const q = p.at(4 * amount, 5 * amount);
+    const muted = volume.state.muted;
+    controls.iconButton(q, if (muted) .volume_off else .volume, 18, 32, 18, LEVEL / 2, t.on, toggleMute, 0);
+    level(q, 8 * amount, volume.state.level, slideVolume);
+
+    const more: surface.Rect = .{ .x = INNER - 26 - 8 * amount, .y = 3, .w = 24, .h = 32 };
+    if (q.hit(more, .{ .click = toggleCard, .arg = @backingInt(Card.sound) })) q.box(more, 5, t.hover);
+    q.icon(if (amount > 0.5) .chevron_down else .chevron_right, 16, more.x + 12, LEVEL / 2, t.muted);
+    details(p.at(0, LEVEL + 10 * amount), INNER, .sound);
+}
+
+/// A slider with its value, after an icon. `less` makes it that much shorter.
+fn level(p: Pen, less: f32, value: f32, move: *const fn (usize, f32, bool) void) void {
+    var buf: [8]u8 = undefined;
+    const right = INNER - 36 - less;
+    controls.slider(p, 44, LEVEL / 2, right - 40 - 44, value, move, 0);
+    p.writeEnd(.text, 13, right, LEVEL / 2, std.fmt.bufPrint(&buf, "{d}%", .{@as(u32, @intFromFloat(@round(value * 100)))}) catch "", theme.now().muted);
+}
+
+// ---- clicks ----
+
+fn toggleWifi(_: usize) void {
+    network.turn(!network.state.on);
+}
+
+fn toggleBluetooth(_: usize) void {
+    bluetooth.turn(!bluetooth.on);
+}
+
+fn toggleQuiet(_: usize) void {
+    messages.setQuiet(!messages.quiet);
+}
+
+fn toggleNight(_: usize) void {
+    night.toggle();
+    panels.draw();
+}
+
+fn toggleDark(_: usize) void {
+    theme.set(!theme.is_dark);
+}
+
+fn toggleAwake(_: usize) void {
+    bar.stayAwake(!bar.awake());
+    panels.draw();
+}
+
+fn toggleMute(_: usize) void {
+    volume.toggleMute();
+}
+
+fn slideVolume(_: usize, to: f32, _: bool) void {
+    volume.set(to);
+}
+
+fn slideBrightness(_: usize, to: f32, _: bool) void {
+    brightness = @max(to, machine.DIMMEST);
+    machine.setBrightness(to);
+    panels.draw();
+}
+
+fn lock(_: usize) void {
+    panels.close();
+    job.launch(&.{ "/proc/self/exe", "lock" });
+}
+
+fn power(_: usize) void {
+    const o = panels.where() orelse return;
+    panels.close();
+    menu.open(o);
+}
+
+test "how long the battery lasts" {
+    var buf: [48]u8 = undefined;
+    try std.testing.expectEqualStrings("4 h 48 min left", batteryText(.{ .minutes = 288 }, &buf));
+    try std.testing.expectEqualStrings("35 min to full", batteryText(.{ .minutes = 35, .charging = true }, &buf));
+    try std.testing.expectEqualStrings("2 h left", batteryText(.{ .minutes = 120 }, &buf));
+    try std.testing.expectEqualStrings("On battery", batteryText(.{}, &buf));
+}
