@@ -131,25 +131,6 @@ pub const Canvas = struct {
         self.roundRect(r, .{ rad, rad, rad, rad }, col);
     }
 
-    /// The outline of a rounded box, `sw` pixels wide, centered on its edge.
-    pub fn strokeRect(self: *Canvas, r: Rect, rad: f32, sw: f32, col: Color) void {
-        const s = self.span(r.x - sw, r.y - sw, r.x + r.w + sw, r.y + r.h + sw) orelse return;
-        const hw = r.w * 0.5;
-        const hh = r.h * 0.5;
-        const cx = r.x + hw;
-        const cy = r.y + hh;
-        const rr = @min(rad, @min(hw, hh));
-        for (s[1]..s[3]) |y| {
-            const py = @as(f32, @floatFromInt(y)) + 0.5 - cy;
-            for (s[0]..s[2]) |x| {
-                const px = @as(f32, @floatFromInt(x)) + 0.5 - cx;
-                const d = @abs(sdBox(px, py, hw, hh, rr)) - sw * 0.5;
-                const cov = std.math.clamp(0.5 - d, 0, 1);
-                if (cov > 0) self.blend(y * self.w + x, col, cov);
-            }
-        }
-    }
-
     /// The soft dark edge that lifts a rounded box off what's behind it. The light
     /// comes from above: it grows down the sides, and nothing is darker over the top.
     pub fn shadow(self: *Canvas, box: Rect, rad: f32, blur: f32, strength: f32) void {

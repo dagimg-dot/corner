@@ -53,8 +53,9 @@ const ONE: f32 = ICON + 2 * PAD;
 /// Between the pieces on the left and in the middle.
 const SIDE_GAP: f32 = 4;
 const MUSIC_MAX: f32 = 260;
-/// The battery and the space after it.
-const BATTERY: f32 = 24 + 5;
+/// The battery with its tip, and with a bolt in the tip's place.
+const BATTERY: f32 = 30;
+const BATTERY_CHARGING: f32 = 37;
 /// An icon with its level.
 const METER: f32 = ICON + 4 + 4;
 const METER_GAP: f32 = 10;
@@ -254,7 +255,7 @@ const Bar = struct {
             .system => 2 * PAD + 2 * METER + METER_GAP,
             .bluetooth => if (bluetooth.on) ONE else 0,
             .sound => if (volume.state.ready) ONE else 0,
-            .battery => if (machine.battery.present) 2 * PAD + BATTERY + p.width(.text, TEXT, charge(&buf)) else 0,
+            .battery => if (machine.battery.present) 2 * PAD + (if (machine.battery.charging) BATTERY_CHARGING else BATTERY) else 0,
             .messages => if (messages.unread() > 0) ONE + 4 + p.width(.semibold, TEXT, unread(&buf)) else ONE,
         };
     }
@@ -307,7 +308,6 @@ const Bar = struct {
             .battery => {
                 self.item(p, x, w, .{ .click = opener(.quick) });
                 paintBattery(p, x + PAD);
-                _ = p.write(.text, TEXT, x + PAD + BATTERY, MID, charge(&buf), t.on);
             },
             .messages => {
                 self.item(p, x, w, .{ .click = opener(.notes), .right = toggleQuiet });
@@ -404,19 +404,25 @@ fn unread(buf: []u8) []const u8 {
     return std.fmt.bufPrint(buf, "{d}", .{messages.unread()}) catch "";
 }
 
-fn charge(buf: []u8) []const u8 {
-    return std.fmt.bufPrint(buf, "{d}%", .{machine.battery.percent}) catch "";
-}
-
+/// How full the battery is: a number on a body that fills up, in two strengths of one colour.
 fn paintBattery(p: Pen, x: f32) void {
     const t = theme.now();
     const bat = machine.battery;
-    const y = MID - 5.5;
+    const low = bat.percent <= 15 and !bat.charging;
+    const col = if (bat.charging) t.green else if (low) t.red else t.on;
+
+    // On whole pixels, or the number sits unevenly in the body.
+    const body: Rect = .{ .x = p.snap(x), .y = p.snap(MID - 7.5), .w = p.snap(27), .h = p.snap(15) };
     const level = @as(f32, @floatFromInt(bat.percent)) / 100;
-    const col = if (bat.charging) t.green else if (bat.percent <= 15) t.red else t.on;
-    p.cv.strokeRect(p.px(.{ .x = x + 0.6, .y = y, .w = 20, .h = 11 }), 3 * p.s, 1.2 * p.s, t.muted);
-    p.box(.{ .x = x + 2.6, .y = y + 2, .w = @max(16 * level, 1.5), .h = 7 }, 1.5, col);
-    p.box(.{ .x = x + 21.8, .y = y + 3.5, .w = 1.6, .h = 4 }, 0.8, t.muted);
+    p.box(body, 4, col.alpha(0.16));
+    const before = p.clip(.{ .x = body.x, .y = body.y, .w = p.snap(body.w * level), .h = body.h });
+    p.box(body, 4, col.alpha(0.3));
+    p.unclip(before);
+
+    var buf: [3]u8 = undefined;
+    p.writeMid(.semibold, 11, body.x + body.w / 2, body.y + body.h / 2, std.fmt.bufPrint(&buf, "{d}", .{bat.percent}) catch "", t.on);
+
+    if (bat.charging) p.icon(.bolt, 12, x + 32, MID, col) else p.box(.{ .x = body.x + body.w + p.snap(1), .y = MID - 2.4, .w = p.snap(1.7), .h = 4.8 }, 0.85, col.alpha(0.42));
 }
 
 /// How busy the processor is and how full the memory.

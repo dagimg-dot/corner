@@ -306,6 +306,11 @@ pub const Pen = struct {
         return .{ .x = (r.x + p.x) * p.s, .y = (r.y + p.y) * p.s, .w = r.w * p.s, .h = r.h * p.s };
     }
 
+    /// The nearest whole pixel.
+    pub fn snap(p: Pen, v: f32) f32 {
+        return @round(v * p.s) / p.s;
+    }
+
     /// Keeps the drawing and the clicks inside `r`, until `unclip` with what this returns.
     pub fn clip(p: Pen, r: Rect) [4]f32 {
         const before = p.cv.clip;
