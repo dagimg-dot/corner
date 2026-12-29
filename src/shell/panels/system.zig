@@ -7,6 +7,7 @@ const Rect = surface.Rect;
 const Color = @import("draw").canvas.Color;
 const theme = @import("draw").theme;
 const Spring = @import("draw").spring.Spring;
+const card = @import("ui").card;
 const activity = @import("services").activity;
 const machine = @import("services").machine;
 const format = @import("platform").format;
@@ -14,9 +15,8 @@ const panels = @import("../panels.zig");
 
 const WIDTH: f32 = 304;
 const GAP: f32 = 8;
-/// Inside a box, on every side.
-const PAD: f32 = 12;
-const LINE: f32 = 16;
+const PAD = card.PAD;
+const LINE = card.LINE;
 const HALF: f32 = (WIDTH - GAP) / 2;
 /// How wide the words and the charts are in half a box.
 const INNER: f32 = HALF - 2 * PAD;
@@ -91,25 +91,10 @@ fn paint(p: Pen) void {
     paintFacts(p.at(0, y));
 }
 
-fn box(p: Pen, w: f32, h: f32) void {
-    p.box(.{ .x = 0, .y = 0, .w = w, .h = h }, 5, theme.now().raised);
-}
-
 /// Its name at the start of a line `w` wide and its value at the end.
 fn line(p: Pen, w: f32, y: f32, name: []const u8, value: []const u8, col: Color) void {
     _ = p.write(.text, 13, PAD, y + LINE / 2, name, theme.now().muted);
     p.writeEnd(.text, 13, PAD + w, y + LINE / 2, value, col);
-}
-
-fn title(p: Pen, w: f32, name: []const u8, value: []const u8) void {
-    _ = p.write(.semibold, 13, PAD, PAD + LINE / 2, name, theme.now().on);
-    p.writeEnd(.text, 13, PAD + w, PAD + LINE / 2, value, theme.now().on);
-}
-
-/// What is still empty in a chart. Mixed here: a solid colour is far quicker to
-/// draw than one that lets the box shine through.
-fn empty() Color {
-    return theme.now().raised.mix(theme.now().on, 0.12);
 }
 
 /// Returns how high it is.
@@ -119,8 +104,8 @@ fn paintProcessor(p: Pen) f32 {
     const h = PROCESSOR + if (strong > 0) KINDS else 0;
     const w = WIDTH - 2 * PAD;
     var buf: [8]u8 = undefined;
-    box(p, WIDTH, h);
-    title(p, w, "Processor", if (activity.known) std.fmt.bufPrint(&buf, "{d:.0}%", .{activity.busy * 100}) catch "" else "");
+    card.box(p, WIDTH, h);
+    card.title(p, w, "Processor", if (activity.known) std.fmt.bufPrint(&buf, "{d:.0}%", .{activity.busy * 100}) catch "" else "");
 
     const n: f32 = @floatFromInt(@max(activity.cores.len, 1));
     const gap: f32 = if (n <= 8) 8 else if (n <= 16) 4 else 1;
@@ -132,7 +117,7 @@ fn paintProcessor(p: Pen) f32 {
         const tall = p.snap(CORES * core.strength);
         const r: Rect = .{ .x = x, .y = bottom - tall, .w = each - gap, .h = tall };
         const radius = @min(3, r.w / 4);
-        p.box(r, radius, empty());
+        p.box(r, radius, card.empty());
 
         const full = @max(tall * std.math.clamp(s.x, 0, 1), 2);
         const before = p.clip(.{ .x = r.x, .y = p.snap(bottom - full), .w = r.w, .h = full });
@@ -154,8 +139,8 @@ fn paintMemory(p: Pen) void {
     const left = l.total_kb -| l.memory_kb;
     const full = l.memory >= 90; // where the meter in the bar turns red too
     var buf: [16]u8 = undefined;
-    box(p, HALF, MIDDLE);
-    title(p, INNER, "Memory", size(l.memory_kb, &buf));
+    card.box(p, HALF, MIDDLE);
+    card.title(p, INNER, "Memory", size(l.memory_kb, &buf));
 
     // Two rows of eight squares, filled column by column.
     const gap = 4;
@@ -168,7 +153,7 @@ fn paintMemory(p: Pen) void {
             .w = w - gap,
             .h = h - gap,
         };
-        p.box(r, 2, empty());
+        p.box(r, 2, card.empty());
 
         const part = std.math.clamp(memory.x * 16 - @as(f32, @floatFromInt(i)), 0, 1);
         if (part == 0) continue;
@@ -196,8 +181,8 @@ fn scaleOf(network: []const activity.Flow) f32 {
 
 fn paintNetwork(p: Pen) void {
     const t = theme.now();
-    box(p, HALF, MIDDLE);
-    title(p, INNER, "Network", "");
+    card.box(p, HALF, MIDDLE);
+    card.title(p, INNER, "Network", "");
 
     const each: f32 = 6;
     const top = PAD + LINE + PAD;
@@ -225,7 +210,7 @@ fn paintFacts(p: Pen) void {
     const right = p.at(HALF + GAP, 0);
     const second = PAD + LINE + 8;
     var buf: [16]u8 = undefined;
-    box(p, WIDTH, FACTS);
+    card.box(p, WIDTH, FACTS);
 
     line(p, INNER, PAD, "Disk read", flow(activity.disk.in, &buf), t.on);
     line(p, INNER, second, "Disk write", flow(activity.disk.out, &buf), t.on);

@@ -75,7 +75,7 @@ src/
 ├── platform/   Wayland, the bus, the event loop, settings
 ├── draw/       shapes, text, icons, colours, movement
 ├── services/   what goes on in the system; never draws
-├── ui/         buttons, sliders, rows
+├── ui/         buttons, sliders, rows, cards
 ├── shell/      bar, panels, messages, popups, wallpaper
 └── lock/       the lock screen
 ```
