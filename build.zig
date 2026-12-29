@@ -1,0 +1,54 @@
+const std = @import("std");
+
+/// Wayland protocols the shell speaks beyond the core ones libwayland-client
+/// ships. Each is turned into its interface tables by `wayland-scanner` at
+/// build time; the requests themselves are marshalled by hand in `platform/wl.zig`.
+const protocols = [_][]const u8{
+    "wlr-layer-shell-unstable-v1",
+    "xdg-shell", // layer-shell's get_popup names xdg_popup
+    "viewporter",
+    "fractional-scale-v1",
+    "cursor-shape-v1",
+    "tablet-v2", // cursor-shape's get_tablet_tool_v2 names zwp_tablet_tool_v2
+    "idle-inhibit-unstable-v1",
+    "ext-session-lock-v1",
+};
+
+/// The folders of `src`, and what each may use. An import that isn't here
+/// doesn't compile, so the services can't draw and the lock can't break with a panel.
+const Layer = enum { platform };
+const uses = std.enums.directEnumArray(Layer, []const Layer, 0, .{
+    .platform = &.{},
+});
+
+pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+    const test_step = b.step("test", "Run unit tests");
+
+    var layers: std.EnumArray(Layer, *std.Build.Module) = .initUndefined();
+    for (std.enums.values(Layer)) |layer| {
+        const mod = b.createModule(.{
+            .root_source_file = b.path(b.fmt("src/{t}/root.zig", .{layer})),
+            .target = target,
+            .optimize = optimize,
+            .strip = optimize != .debug,
+            .link_libc = true,
+        });
+        for (uses[@backingInt(layer)]) |other| mod.addImport(@tagName(other), layers.get(other));
+        layers.set(layer, mod);
+    }
+
+    const platform = layers.get(.platform);
+    for (protocols) |name| {
+        const gen = b.addSystemCommand(&.{ "wayland-scanner", "private-code" });
+        gen.addFileArg(b.path(b.fmt("protocols/{s}.xml", .{name})));
+        platform.addCSourceFile(.{ .file = gen.addOutputFileArg(b.fmt("{s}.c", .{name})), .flags = &.{} });
+    }
+    for ([_][]const u8{ "wayland-client", "libsystemd", "xkbcommon" }) |lib| platform.linkSystemLibrary(lib, .{});
+
+    for (std.enums.values(Layer)) |layer| {
+        const tests = b.addTest(.{ .name = @tagName(layer), .root_module = layers.get(layer) });
+        test_step.dependOn(&b.addRunArtifact(tests).step);
+    }
+}
