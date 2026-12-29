@@ -14,7 +14,7 @@ const rows = @import("ui").rows;
 const audio = @import("services").audio;
 const format = @import("platform").format;
 const quick = @import("quick.zig");
-const panels = @import("../panels.zig");
+const panels = @import("../../panels.zig");
 
 pub const page: quick.Page = .{ .opened = audio.refresh, .refresh = audio.refresh, .height = height, .paint = paint, .step = step, .key = key, .left = left };
 

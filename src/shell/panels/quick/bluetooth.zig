@@ -10,7 +10,7 @@ const controls = @import("ui").controls;
 const rows = @import("ui").rows;
 const bluetooth = @import("services").bluetooth;
 const earbuds = @import("services").earbuds;
-const panels = @import("../panels.zig");
+const panels = @import("../../panels.zig");
 
 pub const page: @import("quick.zig").Page = .{ .opened = opened, .refresh = refresh, .height = height, .paint = paint, .step = step, .left = left };
 

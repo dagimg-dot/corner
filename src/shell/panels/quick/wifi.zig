@@ -13,7 +13,7 @@ const network = @import("services").network;
 const format = @import("platform").format;
 const quick = @import("quick.zig");
 const Network = network.Network;
-const panels = @import("../panels.zig");
+const panels = @import("../../panels.zig");
 
 pub const page: quick.Page = .{ .opened = opened, .refresh = refresh, .height = height, .paint = paint, .key = key, .step = step, .left = left };
 

@@ -20,11 +20,11 @@ const network = @import("services").network;
 const bluetooth = @import("services").bluetooth;
 const upower = @import("services").upower;
 const night = @import("services").night;
-const menu = @import("../power.zig");
+const menu = @import("../../power.zig");
 const messages = @import("services").messages;
 const format = @import("platform").format;
-const bar = @import("../bar.zig");
-const panels = @import("../panels.zig");
+const bar = @import("../../bar.zig");
+const panels = @import("../../panels.zig");
 
 /// The details of one card.
 pub const Page = struct {

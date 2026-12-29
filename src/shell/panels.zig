@@ -74,7 +74,7 @@ fn panelOf(kind: Kind) *const Panel {
     return switch (kind) {
         .calendar => &@import("panels/calendar.zig").panel,
         .music => &@import("panels/music.zig").panel,
-        .quick, .wifi, .bluetooth, .sound, .battery => &@import("panels/quick.zig").panel,
+        .quick, .wifi, .bluetooth, .sound, .battery => &@import("panels/quick/quick.zig").panel,
         .notes => &@import("messages/list.zig").panel,
         .system => &@import("panels/system.zig").panel,
         .tray, .pinned => &@import("panels/tray.zig").panel,

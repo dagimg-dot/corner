@@ -54,7 +54,7 @@ src/
 
 Each folder is a Zig module that only sees the ones above it, `ui` never sees `services`, and `lock` never sees `ui` or `shell`. `build.zig` lists who may use what; anything else doesn't compile.
 
-A new panel is a file in `shell/panels/` and its name in `shell/panels.zig`. A new piece of the bar is a name in `platform/config.zig`, and its width and drawing in `shell/bar.zig`. A new service is a file in `services/`, its name in `services/root.zig`, and its `start` and `changed` in `shell/root.zig`.
+A new panel is a file in `shell/panels/` and its name in `shell/panels.zig`. The quick panel and its details are together in `shell/panels/quick/`. A new piece of the bar is a name in `platform/config.zig`, and its width and drawing in `shell/bar.zig`. A new service is a file in `services/`, its name in `services/root.zig`, and its `start` and `changed` in `shell/root.zig`.
 
 ## Run
 
