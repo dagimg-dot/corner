@@ -9,6 +9,7 @@ pub const messages = @import("messages.zig");
 pub const mpris = @import("mpris.zig");
 pub const network = @import("network.zig");
 pub const niri = @import("niri.zig");
+pub const tray = @import("tray.zig");
 pub const volume = @import("volume.zig");
 
 test {
