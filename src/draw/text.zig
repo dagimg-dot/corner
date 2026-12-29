@@ -13,11 +13,12 @@ pub const Face = enum(u3) { text, medium, semibold, display, ethiopic, emoji, ic
 
 pub const Icon = icons.Icon;
 
-/// In the order of `Face`; the icons are drawn.
-const paths = [6][*:0]const u8{
-    "/usr/share/fonts/apple-fonts/SF-Pro-Text-Regular.otf",
-    "/usr/share/fonts/apple-fonts/SF-Pro-Text-Medium.otf",
-    "/usr/share/fonts/apple-fonts/SF-Pro-Text-Semibold.otf",
+/// Geist is built in, in every weight; `text`, `medium` and `semibold` are these.
+const geist = @embedFile("geist.ttf");
+const weights = [_]i32{ 400, 500, 600 };
+
+/// The faces after Geist, in the order of `Face`.
+const paths = [_][*:0]const u8{
     "/usr/share/fonts/apple-fonts/SF-Pro-Display-Semibold.otf",
     "/usr/share/fonts/noto/NotoSansEthiopic-Regular.ttf",
     "/usr/share/fonts/noto/NotoColorEmoji.ttf",
@@ -44,7 +45,7 @@ pub var fonts: Fonts = undefined;
 
 pub const Fonts = struct {
     lib: ft.FT_Library,
-    faces: [paths.len]ft.FT_Face,
+    faces: [weights.len + paths.len]ft.FT_Face,
     arena: std.heap.ArenaAllocator,
     cache: std.AutoHashMapUnmanaged(u64, Glyph) = .empty,
 
@@ -52,18 +53,21 @@ pub const Fonts = struct {
         return load(gpa, paths);
     }
 
-    /// Only `text` has to be there: a missing font must not keep a program from
-    /// starting, least of all the lock.
+    /// A missing font must not keep a program from starting, least of all the lock.
     fn load(gpa: std.mem.Allocator, from: [paths.len][*:0]const u8) !Fonts {
         var self: Fonts = .{ .lib = null, .faces = @splat(null), .arena = .init(gpa) };
         if (ft.FT_Init_FreeType(&self.lib) != 0) return error.FreeTypeInit;
-        for (from, self.faces[0..from.len], 0..) |p, *face, i| {
+        for (weights, self.faces[0..weights.len]) |weight, *face| {
+            if (ft.FT_New_Memory_Face(self.lib, geist, geist.len, 0, face) != 0) return error.FontLoad;
+            var at: ft.FT_Fixed = weight << 16;
+            if (ft.FT_Set_Var_Design_Coordinates(face.*, 1, &at) != 0) return error.FontLoad;
+        }
+        for (from, self.faces[weights.len..], weights.len..) |p, *face, i| {
             if (ft.FT_New_Face(self.lib, p, 0, face) == 0) continue;
             std.log.warn("can't load font {s}", .{p});
-            if (i == @backingInt(Face.text)) return error.FontLoad;
 
             // Emoji are drawn in their own way, which letters can't stand in for.
-            face.* = if (i == @backingInt(Face.emoji)) null else self.faces[@backingInt(Face.text)];
+            face.* = if (i == @backingInt(Face.emoji)) null else self.faces[@backingInt(Face.semibold)];
         }
         return self;
     }
@@ -225,13 +229,11 @@ test "wrapping breaks between words, splits long ones and keeps the rest on the 
     try std.testing.expectEqual(0, f.wrap(.text, 14, "", w, &buf).len);
 }
 
-test "missing fonts are drawn with the text font" {
-    var from: [paths.len][*:0]const u8 = @splat("/nowhere.ttf");
-    from[0] = paths[0];
-    var f = try Fonts.load(std.testing.allocator, from);
+test "missing fonts are drawn with the built-in one" {
+    var f = try Fonts.load(std.testing.allocator, @splat("/nowhere.ttf"));
     defer f.arena.deinit();
     try std.testing.expect(f.width(.semibold, 14, "abc", false) > 0);
-    try std.testing.expectEqual(f.width(.text, 14, "abc", false), f.width(.display, 14, "abc", false));
+    try std.testing.expectEqual(f.width(.semibold, 14, "abc", false), f.width(.display, 14, "abc", false));
     try std.testing.expectEqual(@as(f32, 0), f.width(.text, 14, "\u{1F600}", false));
-    try std.testing.expectError(error.FontLoad, Fonts.load(std.testing.allocator, @splat("/nowhere.ttf")));
+    try std.testing.expect(f.width(.semibold, 14, "abc", false) > f.width(.text, 14, "abc", false));
 }
