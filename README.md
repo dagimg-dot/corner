@@ -6,14 +6,21 @@ A desktop shell for niri, drawn by hand in Zig: no toolkit, no Qt, no GTK.
 - CPU renderer with anti-aliased SDF shapes into `wl_shm` buffers (`draw/canvas.zig`), FreeType text (`draw/text.zig`).
 - Crisp at fractional scales (wp_fractional_scale + wp_viewporter).
 - One surface module for everything on screen (`draw/surface.zig`): buffers, scale, frames, clicks.
-- One thread and one `poll` loop (`platform/loop.zig`). Other programs (nmcli, bluetoothctl, pactl, ffmpeg) run beside it (`platform/job.zig`).
+- One thread and one `poll` loop (`platform/loop.zig`). Other programs (nmcli, bluetoothctl, pactl, pw-metadata, ping, ffmpeg) run beside it (`platform/job.zig`).
 - niri IPC event stream for workspaces (`services/niri.zig`).
 - The session bus through sd-bus (`platform/dbus.zig`): music over MPRIS, and notifications, which the shell receives itself (`services/messages.zig`).
 - Volume of the default sink through libpulse on its own thread (`services/volume.c`), changes signalled over an eventfd.
 
 One slim bar per screen, floating with the same gap and corners as the windows. As built it has time, both dates and music on the left, workspaces in the middle, and the background apps, CPU, memory, Bluetooth, Wi-Fi, sound, battery and messages on the right. The corners and the first theme, Sky and ember, are from `rando/shell-design`.
 
-Clicking a piece opens its panel: calendar, music, quick settings, processor and memory, or messages. Clicking another piece moves and reshapes the open one into it. Click elsewhere or press Esc to close it. The battery opens the quick panel, where the Wi-Fi, Bluetooth and sound cards grow into their details; their own pieces go straight there. Right-click works on music (pause), Bluetooth, Wi-Fi and sound (the quick panel) and the bell (Do not disturb). Scrolling over the speaker changes the volume.
+Clicking a piece opens its panel: calendar, music, quick settings, processor and memory, or messages. Clicking another piece moves and reshapes the open one into it. Click elsewhere or press Esc to close it. Bluetooth, Wi-Fi, sound and battery are one button when they stand together: a click opens or closes the quick panel, where each has a card that grows into its details. A right click on one goes straight there. Right-click also works on music (pause) and the bell (Do not disturb). Scrolling over the speaker changes the volume.
+
+The details:
+
+- **Battery**: the last 24 hours, power, health, cycles and temperature, from UPower. Where UPower supports it, charging can stop at 80%, with a one-time charge to 100%.
+- **Wi-Fi**: how long the router and the internet take to answer and, in one sentence, which of them is in the way. It pings the router and 1.1.1.1 (or 9.9.9.9), only while the page shows. A guest can join with a QR code; the password goes from NetworkManager to `qrencode` and is never written down.
+- **Bluetooth**: for Nothing and CMF earbuds also the battery of each bud and the case, noise control and low delay (`services/earbuds.zig`), connected only while the page shows.
+- **Sound**: volume, mute and output of each app, and which app uses the microphone.
 
 Messages pop up at the top right in the colour of their app, one card per person. The shell follows the system's light or dark setting.
 
@@ -57,7 +64,7 @@ PATH=$HOME/.zvm/0.17.0:$PATH zig build run -Doptimize=ReleaseFast
 Use ReleaseFast for daily use: the CPU renderer is ~10x slower in Debug.
 
 - `zig build test`: unit tests
-- `corner open PANEL`: opens or closes a panel of the running shell, for keyboard shortcuts. PANEL is calendar, music, quick, wifi, bluetooth, sound, notes, system, tray (the background apps) or pinned (the menu of the app with its own place in the bar).
+- `corner open PANEL`: opens or closes a panel of the running shell, for keyboard shortcuts. PANEL is calendar, music, quick, wifi, bluetooth, sound, battery, notes, system, tray (the background apps) or pinned (the menu of the app with its own place in the bar).
 
 - `corner wallpaper FILE [OUTPUT]`: changes the wallpaper and remembers it
 - `corner lock`, `corner sleep`: locks; sleep also suspends once every screen is covered
@@ -66,4 +73,4 @@ Use ReleaseFast for daily use: the CPU renderer is ~10x slower in Debug.
 
 `-Dtest-pam=DIR` makes a build that anyone can unlock, for testing the lock in a nested niri. Never install it.
 
-Needs: zig 0.17, wayland, wayland-scanner, freetype2, libxkbcommon, libsystemd, libpulse, pam, wlsunset, ffmpeg, librsvg, fontconfig, networkmanager, bluez-utils, brightnessctl, pw-play, `noto-fonts` and, for the clock on the lock, SF Pro Display in `/usr/share/fonts/apple-fonts`. Geist (OFL) is built in. The icons are our own, in `src/draw/icons.zig`.
+Needs: zig 0.17, wayland, wayland-scanner, freetype2, libxkbcommon, libsystemd, libpulse, pam, wlsunset, ffmpeg, librsvg, fontconfig, networkmanager, bluez-utils, upower, brightnessctl, pipewire, wireplumber, iproute2, iputils, qrencode, `noto-fonts` and, for the clock on the lock, SF Pro Display in `/usr/share/fonts/apple-fonts`. Geist (OFL) is built in. The icons are our own, in `src/draw/icons.zig`. What to say to the earbuds was learned from omarchy-nothing-ear, omarchy-nothing-control and omarchy-headphones (all MIT).
