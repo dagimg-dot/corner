@@ -1,6 +1,6 @@
 //! The quick panel: battery, six switches, volume and brightness.
 //!
-//! Wi-Fi, Bluetooth and sound have details. Their card grows into them: it
+//! Battery, Wi-Fi, Bluetooth and sound have details. Their card grows into them: it
 //! stretches to the full panel while everything around it folds away, and
 //! shrinks back the same way.
 const std = @import("std");
@@ -17,6 +17,7 @@ const machine = @import("services").machine;
 const volume = @import("services").volume;
 const network = @import("services").network;
 const bluetooth = @import("services").bluetooth;
+const upower = @import("services").upower;
 const night = @import("services").night;
 const menu = @import("../power.zig");
 const messages = @import("services").messages;
@@ -40,9 +41,10 @@ const pages = std.enums.directEnumArray(Card, Page, 0, .{
     .wifi = @import("wifi.zig").page,
     .bluetooth = @import("bluetooth.zig").page,
     .sound = @import("sound.zig").page,
+    .battery = @import("battery.zig").page,
 });
 
-const Card = enum { wifi, bluetooth, sound };
+const Card = enum { wifi, bluetooth, sound, battery };
 
 const INNER: f32 = 324;
 const GAP: f32 = 6;
@@ -123,6 +125,8 @@ fn cardOf(kind: panels.Kind) ?Card {
         .wifi => .wifi,
         .bluetooth => .bluetooth,
         .sound => .sound,
+        // Without UPower there's nothing to show.
+        .battery => if (upower.found and machine.battery.present) .battery else null,
         else => null,
     };
 }
@@ -199,7 +203,14 @@ fn soundHeight() f32 {
     return (LEVEL + growth(.sound) * (tall.x + 10)) * rest(&.{.sound});
 }
 
+fn headHeight() f32 {
+    const g = growth(.battery);
+    return (HEAD + GAP * (1 - g) + g * (tall.x + 8)) * rest(&.{.battery});
+}
+
 fn height() f32 {
+    // UPower stopped: there's nothing left to show.
+    if (page == .battery and !upower.found) grown.target = 0;
     // The lists changed: the card follows if it needs more or less room.
     if (page) |c| if (grown.target == 1) {
         tall.target = wanted(c);
@@ -216,7 +227,7 @@ fn height() f32 {
 }
 
 fn cardsHeight() f32 {
-    return (HEAD + GAP + LEVEL) * rest(&.{}) + pairHeight(&.{ .wifi, .bluetooth }) + 2 * pairHeight(&.{}) + soundHeight();
+    return headHeight() + LEVEL * rest(&.{}) + pairHeight(&.{ .wifi, .bluetooth }) + 2 * pairHeight(&.{}) + soundHeight();
 }
 
 // ---- drawing ----
@@ -253,11 +264,12 @@ fn paintCards(p: Pen) void {
     const keep = rest(&.{});
     var y: f32 = 0;
 
-    if (begin(p, y, (HEAD + GAP) * keep, keep, fade)) |before| {
+    const head = headHeight();
+    if (begin(p, y, head, rest(&.{.battery}), fade)) |before| {
         defer end(p, before, fade);
         paintHead(p.at(0, y));
     }
-    y += (HEAD + GAP) * keep;
+    y += head;
 
     const wifi: []const u8 = if (!network.state.on) "Off" else if (network.state.current()) |n| n.name else "Not connected";
     const device: []const u8 = if (!bluetooth.on) "Off" else if (bluetooth.devices.len > 0 and bluetooth.devices[0].connected) bluetooth.devices[0].name else "On";
@@ -305,21 +317,48 @@ fn end(p: Pen, before: [4]f32, fade: f32) void {
     p.cv.fade = fade;
 }
 
+/// The top row: the battery, which opens its details, then lock and power.
 fn paintHead(p: Pen) void {
     const t = theme.now();
-    const cy = HEAD / 2;
+    const amount = growth(.battery);
+    p.box(.{ .x = 0, .y = 0, .w = INNER, .h = HEAD + amount * (tall.x + 8) }, 5, t.raised.alpha(amount));
+    const cy = HEAD / 2 + 4 * amount;
+    const right = INNER - 8 * amount;
+
     const b = machine.battery;
     if (b.present) {
         var buf: [48]u8 = undefined;
-        const x = p.write(.semibold, 14, 6, cy, std.fmt.bufPrint(&buf, "{d}%", .{b.percent}) catch "", t.on);
-        _ = p.write(.text, 14, x + 8, cy, batteryText(b, &buf), t.muted);
+        var percent_buf: [8]u8 = undefined;
+        const percent = std.fmt.bufPrint(&percent_buf, "{d}%", .{b.percent}) catch "";
+        const limit = if (upower.found and upower.info.limited) upower.info.stopsAt() else null;
+        const words = batteryText(b, limit, &buf);
+        const x = 6 + 12 * amount;
+        const gap = x + p.width(.semibold, 14, percent) + 8;
+        const after = gap + p.width(.text, 14, words);
+
+        const opens = upower.found or page == .battery;
+        if (opens) {
+            // The words and their arrow; once open, the card's whole top.
+            const short = after + 24;
+            const long = right - 55 - 17 - 4;
+            const r: surface.Rect = .{ .x = 0, .y = cy - 16, .w = short + (long - short) * amount, .h = 32 };
+            if (p.hit(r, .{ .click = toggleCard, .arg = @backingInt(Card.battery) }) and amount == 0) p.box(r, 5, t.hover);
+            p.icon(if (amount > 0.5) .chevron_down else .chevron_right, 16, after + 12, cy, t.muted);
+        }
+        _ = p.write(.semibold, 14, x, cy, percent, t.on);
+        _ = p.write(.text, 14, gap, cy, words, t.muted);
     }
-    controls.iconButton(p, .lock, 18, 34, INNER - 55, cy, t.on, lock, 0);
-    controls.iconButton(p, .power, 18, 34, INNER - 18, cy, t.on, power, 0);
+    controls.iconButton(p, .lock, 18, 34, right - 55, cy, t.on, lock, 0);
+    controls.iconButton(p, .power, 18, 34, right - 18, cy, t.on, power, 0);
+    details(p.at(0, HEAD + 8 * amount), INNER, .battery);
 }
 
-fn batteryText(b: machine.Battery, buf: []u8) []const u8 {
+/// `limit` is where charging stops, when it's limited.
+fn batteryText(b: machine.Battery, limit: ?u7, buf: []u8) []const u8 {
     if (b.full) return "Full";
+    if (b.plugged) return "Plugged in";
+    // The kernel's time is to the top, which it won't reach.
+    if (b.charging) if (limit) |end_at| if (b.percent < end_at) return std.fmt.bufPrint(buf, "Charging to {d}%", .{end_at}) catch "";
     var time_buf: [24]u8 = undefined;
     const h = b.minutes / 60;
     const m = b.minutes % 60;
@@ -400,11 +439,10 @@ fn details(p: Pen, w: f32, c: Card) void {
     defer p.cv.fade = fade;
 
     const which = pages[@backingInt(c)];
-    // A page that fits has nothing to scroll, also while its card is still
-    // growing to it. Asked of the page: the one fading out has its own answer.
-    const full = which.height();
-    const content = if (full + 16 <= LONGEST) @min(full, tall.x - 8) else full;
-    const q, const before = place.begin(p.at(0, (1 - shown) * 10), .{ .x = 8, .y = 0, .w = w - 12, .h = tall.x - 8 }, content);
+    // Only what can never fit scrolls: a card that's still growing shows no scrollbar.
+    const content = which.height();
+    const scrolls = if (content + 16 > LONGEST) content else 0;
+    const q, const before = place.begin(p.at(0, (1 - shown) * 10), .{ .x = 8, .y = 0, .w = w - 12, .h = tall.x - 8 }, scrolls);
     defer p.unclip(before);
     which.paint(q, w - 16);
 }
@@ -488,8 +526,10 @@ fn power(_: usize) void {
 
 test "how long the battery lasts" {
     var buf: [48]u8 = undefined;
-    try std.testing.expectEqualStrings("4 h 48 min left", batteryText(.{ .minutes = 288 }, &buf));
-    try std.testing.expectEqualStrings("35 min to full", batteryText(.{ .minutes = 35, .charging = true }, &buf));
-    try std.testing.expectEqualStrings("2 h left", batteryText(.{ .minutes = 120 }, &buf));
-    try std.testing.expectEqualStrings("On battery", batteryText(.{}, &buf));
+    try std.testing.expectEqualStrings("4 h 48 min left", batteryText(.{ .minutes = 288 }, null, &buf));
+    try std.testing.expectEqualStrings("35 min to full", batteryText(.{ .minutes = 35, .charging = true }, null, &buf));
+    try std.testing.expectEqualStrings("Charging to 80%", batteryText(.{ .percent = 50, .minutes = 35, .charging = true }, 80, &buf));
+    try std.testing.expectEqualStrings("2 h left", batteryText(.{ .minutes = 120 }, null, &buf));
+    try std.testing.expectEqualStrings("Plugged in", batteryText(.{ .percent = 80, .plugged = true }, 80, &buf));
+    try std.testing.expectEqualStrings("On battery", batteryText(.{}, null, &buf));
 }

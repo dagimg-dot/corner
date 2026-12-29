@@ -79,6 +79,7 @@ pub const Icon = enum {
     pause,
     phone,
     photo,
+    plug,
     play,
     plus,
     power,
@@ -252,6 +253,11 @@ const drawings: std.enums.EnumArray(Icon, []const Part) = .init(.{
     },
     .play = &.{
         .{ .body, .{ .path = "M6.75 5.55C6.75 4 8.45 3.05 9.75 3.9L19.4 10.35C20.6 11.15 20.6 12.85 19.4 13.65L9.75 20.1C8.45 20.95 6.75 20 6.75 18.45Z" } },
+    },
+    .plug = &.{
+        // Solid in both styles, as the bolt it stands in for.
+        .{ .shape, .{ .path = "M6.5 8H17.5V11.5A5.5 5.5 0 0 1 6.5 11.5Z" } },
+        .{ .line, .{ .path = "M6.5 8H17.5V11.5A5.5 5.5 0 0 1 6.5 11.5ZM9.25 3.5V8M14.75 3.5V8M12 17V21" } },
     },
     .plus = &.{
         .{ .line, .{ .path = "M12 4.75V19.25M4.75 12H19.25" } },

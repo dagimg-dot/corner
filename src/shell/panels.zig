@@ -15,9 +15,16 @@ const Key = @import("platform").keyboard.Key;
 const theme = @import("draw").theme;
 const bar = @import("bar.zig");
 
-/// Wi-Fi, Bluetooth and sound are the quick panel with that card open; pinned is
-/// the menu of the app that has its own place in the bar.
-pub const Kind = enum { calendar, music, quick, wifi, bluetooth, sound, notes, system, tray, pinned };
+/// Wi-Fi, Bluetooth, sound and battery are the quick panel with that card open;
+/// pinned is the menu of the app that has its own place in the bar.
+pub const Kind = enum { calendar, music, quick, wifi, bluetooth, sound, battery, notes, system, tray, pinned };
+
+pub fn isQuick(kind: Kind) bool {
+    return switch (kind) {
+        .quick, .wifi, .bluetooth, .sound, .battery => true,
+        else => false,
+    };
+}
 
 /// What one panel does. All sizes are in points, without the padding.
 pub const Panel = struct {
@@ -67,7 +74,7 @@ fn panelOf(kind: Kind) *const Panel {
     return switch (kind) {
         .calendar => &@import("panels/calendar.zig").panel,
         .music => &@import("panels/music.zig").panel,
-        .quick, .wifi, .bluetooth, .sound => &@import("panels/quick.zig").panel,
+        .quick, .wifi, .bluetooth, .sound, .battery => &@import("panels/quick.zig").panel,
         .notes => &@import("panels/notes.zig").panel,
         .system => &@import("panels/system.zig").panel,
         .tray, .pinned => &@import("panels/tray.zig").panel,
@@ -228,10 +235,7 @@ pub fn shows(panel: *const Panel) bool {
 /// The volume and brightness are on the screen already.
 pub fn showsLevels() bool {
     const n = &(now orelse return false);
-    return !n.closing and switch (n.kind) {
-        .quick, .wifi, .bluetooth, .sound => true,
-        else => false,
-    };
+    return !n.closing and isQuick(n.kind);
 }
 
 pub fn scale() f32 {

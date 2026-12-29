@@ -14,6 +14,7 @@ pub const night = @import("night.zig");
 pub const niri = @import("niri.zig");
 pub const sleep = @import("sleep.zig");
 pub const tray = @import("tray.zig");
+pub const upower = @import("upower.zig");
 pub const volume = @import("volume.zig");
 
 test {

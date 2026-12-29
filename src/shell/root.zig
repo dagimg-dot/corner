@@ -21,6 +21,7 @@ const network = services.network;
 const bluetooth = services.bluetooth;
 const audio = services.audio;
 const messages = services.messages;
+const upower = services.upower;
 const tray = services.tray;
 const backlight = services.backlight;
 const cards = @import("ui").cards;
@@ -48,8 +49,8 @@ pub fn run() !void {
 
     // What is on screen follows what the services say.
     for ([_]*(*const fn () void){
-        &clock.changed,   &machine.changed,  &niri.changed,      &mpris.changed, &theme.changed,
-        &network.changed, &messages.changed, &bluetooth.changed,
+        &clock.changed,   &machine.changed,  &niri.changed,      &mpris.changed,  &theme.changed,
+        &network.changed, &messages.changed, &bluetooth.changed, &upower.changed,
     }) |hook| hook.* = redraw;
     audio.changed = panels.draw;
     volume.changed = volumeChanged;
@@ -75,6 +76,7 @@ pub fn run() !void {
     services.night.start();
     services.sleep.start();
     bluetooth.start();
+    upower.start();
     try toasts.start();
     try panels.start();
     try osd.start();

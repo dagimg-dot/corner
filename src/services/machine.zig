@@ -33,6 +33,8 @@ pub const Battery = struct {
     percent: u8 = 0,
     charging: bool = false,
     full: bool = false,
+    /// On the charger but not charging, such as holding at the limit.
+    plugged: bool = false,
     /// Until it's empty or full; 0 when the kernel doesn't know.
     minutes: u32 = 0,
 
@@ -45,18 +47,25 @@ pub const Battery = struct {
             const percent = if (most > 0) (supply(name, "energy_now") orelse 0) * 100 / most else supply(name, "capacity") orelse continue;
 
             var buf: [32]u8 = undefined;
-            const status = supplyText(name, "status", &buf) orelse "";
-            const full = std.mem.startsWith(u8, status, "Full");
-            const charging = std.mem.startsWith(u8, status, "Charging");
-            return .{
-                .present = true,
-                .percent = @intCast(@min(percent, 100)),
-                .charging = charging or full,
-                .full = full,
-                .minutes = @intCast((supply(name, if (charging) "time_to_full_now" else "time_to_empty_now") orelse 0) / 60),
-            };
+            var b = of(@intCast(@min(percent, 100)), supplyText(name, "status", &buf) orelse "");
+            if (!b.full and !b.plugged) b.minutes = @intCast((supply(name, if (b.charging) "time_to_full_now" else "time_to_empty_now") orelse 0) / 60);
+            return b;
         }
         return .{};
+    }
+
+    /// What the kernel's `status` means at this level.
+    fn of(percent: u8, status: []const u8) Battery {
+        const said_full = std.mem.startsWith(u8, status, "Full");
+        // Some say "Full" while they hold at a limit, well below the top.
+        const full = said_full and percent >= 95;
+        return .{
+            .present = true,
+            .percent = percent,
+            .charging = full or std.mem.startsWith(u8, status, "Charging"),
+            .full = full,
+            .plugged = std.mem.startsWith(u8, status, "Not charging") or (said_full and !full),
+        };
     }
 };
 
@@ -118,6 +127,15 @@ pub const Load = struct {
         return if (whole == 0) 0 else @intCast(@min(part * 100 / whole, 100));
     }
 };
+
+test "holding on the charger is neither charging nor on battery" {
+    const held = Battery.of(80, "Not charging");
+    try std.testing.expect(held.plugged and !held.charging and !held.full);
+    try std.testing.expect(Battery.of(80, "Full").plugged);
+    try std.testing.expect(Battery.of(99, "Full").full);
+    try std.testing.expect(!Battery.of(50, "Discharging").plugged);
+    try std.testing.expect(Battery.of(50, "Charging").charging);
+}
 
 // ---- brightness ----
 

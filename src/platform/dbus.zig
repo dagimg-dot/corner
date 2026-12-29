@@ -18,6 +18,7 @@ pub extern fn sd_bus_call_method_async(bus: *Bus, slot: ?*?*anyopaque, dest: [*:
 pub extern fn sd_bus_emit_signal(bus: *Bus, path: [*:0]const u8, iface: [*:0]const u8, member: [*:0]const u8, types: ?[*:0]const u8, ...) c_int;
 pub extern fn sd_bus_reply_method_return(m: *Message, types: ?[*:0]const u8, ...) c_int;
 pub extern fn sd_bus_message_get_sender(m: *Message) ?[*:0]const u8;
+pub extern fn sd_bus_message_get_path(m: *Message) ?[*:0]const u8;
 pub extern fn sd_bus_message_is_method_call(m: *Message, iface: ?[*:0]const u8, member: ?[*:0]const u8) c_int;
 pub extern fn sd_bus_message_is_method_error(m: *Message, name: ?[*:0]const u8) c_int;
 pub extern fn sd_bus_message_read(m: *Message, types: [*:0]const u8, ...) c_int;
@@ -122,6 +123,7 @@ pub fn variant(m: *Message, comptime T: type) ?T {
         i64 => &.{ "x", "t" },
         i32 => &.{ "i", "u" },
         u8 => &.{"y"},
+        f64 => &.{"d"},
         bool => &.{"b"},
         else => @compileError("no variant for this type"),
     };

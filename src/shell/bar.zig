@@ -255,7 +255,7 @@ const Bar = struct {
             .system => 2 * PAD + 2 * METER + METER_GAP,
             .bluetooth => if (bluetooth.on) ONE else 0,
             .sound => if (volume.state.ready) ONE else 0,
-            .battery => if (machine.battery.present) 2 * PAD + (if (machine.battery.charging) BATTERY_CHARGING else BATTERY) else 0,
+            .battery => if (machine.battery.present) 2 * PAD + (if (machine.battery.charging or machine.battery.plugged) BATTERY_CHARGING else BATTERY) else 0,
             .messages => if (messages.unread() > 0) ONE + 4 + p.width(.semibold, TEXT, unread(&buf)) else ONE,
         };
     }
@@ -408,7 +408,7 @@ fn unread(buf: []u8) []const u8 {
 fn paintBattery(p: Pen, x: f32) void {
     const t = theme.now();
     const bat = machine.battery;
-    const low = bat.percent <= 15 and !bat.charging;
+    const low = bat.percent <= 15 and !bat.charging and !bat.plugged;
     const col = if (bat.charging) t.green else if (low) t.red else t.on;
 
     // On whole pixels, or the number sits unevenly in the body.
@@ -422,7 +422,7 @@ fn paintBattery(p: Pen, x: f32) void {
     var buf: [3]u8 = undefined;
     p.writeMid(.semibold, 11, body.x + body.w / 2, body.y + body.h / 2, std.fmt.bufPrint(&buf, "{d}", .{bat.percent}) catch "", t.on);
 
-    if (bat.charging) p.icon(.bolt, 12, x + 32, MID, col) else p.box(.{ .x = body.x + body.w + p.snap(1), .y = MID - 2.4, .w = p.snap(1.7), .h = 4.8 }, 0.85, col.alpha(0.42));
+    if (bat.charging) p.icon(.bolt, 12, x + 32, MID, col) else if (bat.plugged) p.icon(.plug, 12, x + 32, MID, t.muted) else p.box(.{ .x = body.x + body.w + p.snap(1), .y = MID - 2.4, .w = p.snap(1.7), .h = 4.8 }, 0.85, col.alpha(0.42));
 }
 
 /// How full the memory is and how busy the processor.
