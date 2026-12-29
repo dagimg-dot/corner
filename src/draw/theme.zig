@@ -79,8 +79,9 @@ fn pairOf(name: config.Theme) Pair {
     };
 }
 
+/// Also for what is drawn on white in either.
 var dark = sky_ember.dark;
-var light = sky_ember.light;
+pub var light = sky_ember.light;
 
 pub var is_dark = true;
 /// Called when it turned light or dark.

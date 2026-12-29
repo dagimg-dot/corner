@@ -46,7 +46,7 @@ if [ "$1" = share ]; then
     hidden=
     [ "$(get 802-11-wireless.hidden)" = yes ] && hidden='H:true;'
 
-    printf 'WIFI:T:%s;S:%s;P:%s;%s;' "$type" "$name" "$password" "$hidden" | qrencode -t ASCII -m 0 -o -
+    printf 'WIFI:T:%s;S:%s;P:%s;%s;' "$type" "$name" "$password" "$hidden" | qrencode -l Q -t ASCII -m 0 -o -
     exit
 fi
 

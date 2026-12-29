@@ -264,11 +264,21 @@ fn paintCode(p: Pen, w: f32) void {
     const one = @floor(SQUARE * p.s / (side + 8)) / p.s;
     const x0 = @round((p.x + box.x + (SQUARE - side * one) / 2) * p.s) / p.s - p.x;
     const y0 = @round((p.y + box.y + (SQUARE - side * one) / 2) * p.s) / p.s - p.y;
+    // Corner's mark in the middle: what the code repeats makes up for the squares
+    // it hides. Large codes have a pattern there that phones look for.
+    const hole = if (code.side < 45) (code.side * 9 / 40) | 1 else 0;
+    const first = (code.side - hole) / 2;
+    const ink = if (theme.is_dark) t.surface else t.on;
+    if (hole > 0) {
+        const at = @as(f32, @floatFromInt(first + 1)) * one;
+        logo.draw(p, .here, x0 + at, y0 + at, @as(f32, @floatFromInt(hole - 2)) * one, 0, ink, theme.light.primary, ink);
+    }
+
     for (code.dark[0 .. code.side * code.side], 0..) |dark, i| {
-        if (!dark) continue;
+        if (!dark or (i % code.side -% first < hole and i / code.side -% first < hole)) continue;
         const x: f32 = @floatFromInt(i % code.side);
         const y: f32 = @floatFromInt(i / code.side);
-        p.box(.{ .x = x0 + x * one, .y = y0 + y * one, .w = one, .h = one }, 0, if (theme.is_dark) t.surface else t.on);
+        p.box(.{ .x = x0 + x * one, .y = y0 + y * one, .w = one, .h = one }, 0, ink);
     }
 }
 
