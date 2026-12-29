@@ -16,9 +16,10 @@ const protocols = [_][]const u8{
 
 /// The folders of `src`, and what each may use. An import that isn't here
 /// doesn't compile, so the services can't draw and the lock can't break with a panel.
-const Layer = enum { platform };
+const Layer = enum { platform, draw };
 const uses = std.enums.directEnumArray(Layer, []const Layer, 0, .{
     .platform = &.{},
+    .draw = &.{.platform},
 });
 
 pub fn build(b: *std.Build) void {
@@ -46,6 +47,16 @@ pub fn build(b: *std.Build) void {
         platform.addCSourceFile(.{ .file = gen.addOutputFileArg(b.fmt("{s}.c", .{name})), .flags = &.{} });
     }
     for ([_][]const u8{ "wayland-client", "libsystemd", "xkbcommon" }) |lib| platform.linkSystemLibrary(lib, .{});
+
+    const ft = b.addTranslateC(.{
+        .root_source_file = b.path("src/draw/ft.h"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    ft.addSystemIncludePath(.{ .cwd_relative = "/usr/include/freetype2" });
+    layers.get(.draw).addImport("ft", ft.createModule());
+    layers.get(.draw).linkSystemLibrary("freetype2", .{});
 
     for (std.enums.values(Layer)) |layer| {
         const tests = b.addTest(.{ .name = @tagName(layer), .root_module = layers.get(layer) });
