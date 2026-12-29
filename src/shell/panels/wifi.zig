@@ -23,10 +23,9 @@ const TOP: f32 = 8;
 const STOP: f32 = 44;
 const PATH: f32 = TOP + STOP + 24;
 const VERDICT: f32 = 40;
-/// The button that shares, and the code with the network's name under it.
-const SHARE: f32 = 48;
+/// The code that opens under the row of the network in use.
 const SQUARE: f32 = 152;
-const CODE: f32 = SQUARE + 32;
+const CODE: f32 = SQUARE + 16;
 /// The shortest and longest a WPA password can be.
 const SHORTEST = 8;
 const LONGEST = 63;
@@ -99,7 +98,7 @@ fn height() f32 {
     var h: f32 = PATH + VERDICT + rows.HEADING + @as(f32, @floatFromInt(@max(list.len, 1))) * rows.ROW;
     if (network.state.current()) |n| {
         h += 3 * rows.FACT;
-        if (n.shareable) h += SHARE + open.x * CODE;
+        if (n.shareable) h += open.x * CODE;
     }
     if (counting()) h += rows.FACT;
     if (asked() != null) h += ASK;
@@ -139,12 +138,6 @@ fn paint(p: Pen, w: f32) void {
         const now = if (check.rate) |r| std.fmt.bufPrint(&buf, "{s} down, {s} up", .{ check.speed(&down, r[0]), check.speed(&up, r[1]) }) catch "" else "…";
         y = rows.fact(p, y, w, "Right now", now);
     }
-    if (current) |n| if (n.shareable) {
-        paintShare(p.at(0, y), w);
-        y += SHARE + open.x * CODE;
-        // A code is only of use when all of it shows.
-        if (sharing and open.moving()) quick.panel.scroll(@max(hidden(p, y), 0));
-    };
     y = rows.heading(p, y, "Networks");
     if (network.state.networks.len == 0) {
         _ = p.write(.text, 13.5, PAD, y + rows.ROW / 2, if (network.state.on) "No networks in range" else "Wi-Fi is off", theme.now().muted);
@@ -153,17 +146,25 @@ fn paint(p: Pen, w: f32) void {
     for (network.state.networks, 0..) |n, i| {
         const joining = std.mem.eql(u8, network.joining, n.name);
         const failed = std.mem.eql(u8, network.failed, n.name);
+        const no_code = n.used and network.share_failed;
         y = rows.row(p, y, w, .{
             .icon = if (n.signal >= 60) .wifi else if (n.signal >= 35) .wifi_2 else if (n.signal >= 15) .wifi_1 else .wifi_0,
             .on = n.used,
             .text = n.name,
-            .detail = if (joining) "Connecting…" else if (failed) network.problem else if (n.saved.len > 0 and !n.used) "Saved" else "",
-            .failed = failed and !joining,
+            .detail = if (no_code) "Couldn't make the code" else if (joining) "Connecting…" else if (failed) network.problem else if (n.saved.len > 0 and !n.used) "Saved" else "",
+            .failed = no_code or (failed and !joining),
+            .more = if (n.used and n.shareable) .{ .icon = .qr, .lit = sharing and !network.share_failed, .click = share } else null,
             .plug = .{ .of = &plugs, .in = n.used, .busy = joining, .out = leave },
             .mark = if (n.locked and n.saved.len == 0 and !n.used) .lock else null,
             .click = if (n.used) null else clicked,
             .arg = i,
         });
+        if (n.used and n.shareable and open.x > 0) {
+            paintCode(p.at(0, y), w);
+            y += open.x * CODE;
+            // A code is only of use when all of it shows.
+            if (sharing and open.moving()) quick.panel.scroll(@max(hidden(p, y), 0));
+        }
         if (asking.len > 0 and std.mem.eql(u8, asking, n.name)) {
             paintAsk(p.at(0, y), w);
             y += ASK;
@@ -221,18 +222,6 @@ fn wrong(leg: check.Leg) bool {
     return leg.state != .good and leg.state != .unknown;
 }
 
-/// The button, and under it the code while that is open.
-fn paintShare(p: Pen, w: f32) void {
-    const t = theme.now();
-    const button: surface.Rect = .{ .x = PAD, .y = 8, .w = w - 2 * PAD, .h = 32 };
-    const over = p.hit(button, .{ .click = share });
-    p.box(button, 5, if (over) t.hover else t.surface);
-    const words = if (open.target == 1) "Hide the code" else if (network.share_failed) "Could not make the code" else "Share with a QR code";
-    p.writeMid(.medium, 13, w / 2, button.y + button.h / 2, words, t.on);
-
-    if (network.code.side > 0 and open.x > 0) paintCode(p.at(0, SHARE), w);
-}
-
 /// Dark squares on white in both themes: that is what every phone reads.
 fn paintCode(p: Pen, w: f32) void {
     const t = theme.now();
@@ -257,9 +246,6 @@ fn paintCode(p: Pen, w: f32) void {
         const y: f32 = @floatFromInt(i / code.side);
         p.box(.{ .x = x0 + x * one, .y = y0 + y * one, .w = one, .h = one }, 0, if (theme.is_dark) t.surface else t.on);
     }
-
-    const under = box.y + box.h + 14;
-    p.writeMidFit(.medium, 13, w / 2, under, w - 2 * PAD, code.name(), t.on);
 }
 
 fn share(_: usize) void {

@@ -88,6 +88,7 @@ pub const Icon = enum {
     plug,
     plug_in,
     plug_out,
+    qr,
     play,
     plus,
     power,
@@ -290,6 +291,15 @@ const drawings: std.enums.EnumArray(Icon, []const Part) = .init(.{
     },
     .play = &.{
         .{ .body, .{ .path = "M6.75 5.55C6.75 4 8.45 3.05 9.75 3.9L19.4 10.35C20.6 11.15 20.6 12.85 19.4 13.65L9.75 20.1C8.45 20.95 6.75 20 6.75 18.45Z" } },
+    },
+    // Its three corners, and what it says.
+    .qr = &.{
+        .{ .faint_shape, .{ .box = .{ 14, 14, 16.6, 16.6, 0.6 } } },
+        .{ .faint_shape, .{ .box = .{ 18.4, 14, 21, 16.6, 0.6 } } },
+        .{ .faint_shape, .{ .box = .{ 16.2, 16.2, 18.8, 18.8, 0.6 } } },
+        .{ .faint_shape, .{ .box = .{ 14, 18.4, 16.6, 21, 0.6 } } },
+        .{ .faint_shape, .{ .box = .{ 18.4, 18.4, 21, 21, 0.6 } } },
+        .{ .line, .{ .path = "M5.3 3.9H8A1.4 1.4 0 0 1 9.4 5.3V8A1.4 1.4 0 0 1 8 9.4H5.3A1.4 1.4 0 0 1 3.9 8V5.3A1.4 1.4 0 0 1 5.3 3.9ZM16 3.9H18.7A1.4 1.4 0 0 1 20.1 5.3V8A1.4 1.4 0 0 1 18.7 9.4H16A1.4 1.4 0 0 1 14.6 8V5.3A1.4 1.4 0 0 1 16 3.9ZM5.3 14.6H8A1.4 1.4 0 0 1 9.4 16V18.7A1.4 1.4 0 0 1 8 20.1H5.3A1.4 1.4 0 0 1 3.9 18.7V16A1.4 1.4 0 0 1 5.3 14.6Z" } },
     },
     // A plug and its socket, together and apart.
     .plug_in = &.{

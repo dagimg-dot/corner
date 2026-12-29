@@ -28,6 +28,8 @@ pub const Row = struct {
     failed: bool = false,
     mark: ?text.Icon = null,
     plug: ?Plug = null,
+    /// One more icon to click, before the plug; lit while what it opens shows.
+    more: ?struct { icon: text.Icon, lit: bool, click: *const fn (usize) void } = null,
     click: ?*const fn (usize) void = null,
     arg: usize = 0,
 };
@@ -103,6 +105,13 @@ pub fn row(p: Pen, y: f32, w: f32, r: Row) f32 {
         const col = if (plug.in or plug.busy or over) t.on else t.muted;
         if (in < 1) p.icon(.plug_out, 18, cx, cy, col.alpha(1 - in));
         if (in > 0) p.icon(.plug_in, 18, cx, cy, col.alpha(in));
+        right = cx - 16 - 6;
+    }
+    if (r.more) |more| {
+        const cx = right + 2 - 16;
+        const box: surface.Rect = .{ .x = cx - 16, .y = cy - 16, .w = 32, .h = 32 };
+        if (p.hit(box, .{ .click = more.click, .arg = r.arg })) p.box(box, 5, t.hover);
+        p.icon(more.icon, 18, cx, cy, if (more.lit) t.primary else t.on);
         right = cx - 16 - 6;
     }
     if (r.mark) |m| {
