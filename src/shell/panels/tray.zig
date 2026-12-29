@@ -1,5 +1,5 @@
 //! The background apps behind the bar's arrow, and their menus. The box grows
-//! from the row of icons into the menu.
+//! from the icons into the menu.
 const std = @import("std");
 const canvas = @import("draw").canvas;
 const surface = @import("draw").surface;
@@ -16,6 +16,8 @@ const tray = @import("services").tray;
 const panels = @import("../panels.zig");
 
 const CELL: f32 = 26;
+/// How many icons go in a row.
+const ACROSS = 5;
 const ICON: f32 = 16;
 const PAD: f32 = 4;
 const ROW: f32 = 34;
@@ -82,16 +84,16 @@ fn ready() bool {
     return true;
 }
 
-/// How many icons the row has.
+/// How many icons the box has.
 fn others() usize {
     var n: usize = 0;
-    for (tray.items.items) |i| if (inRow(i)) {
+    for (tray.items.items) |i| if (inBox(i)) {
         n += 1;
     };
     return n;
 }
 
-fn inRow(i: *const tray.Item) bool {
+fn inBox(i: *const tray.Item) bool {
     return i.id.len > 0 and !(config.now.has(.pinned) and std.mem.eql(u8, i.id, config.now.pinned_app));
 }
 
@@ -102,7 +104,7 @@ pub fn pinned() ?*tray.Item {
 }
 
 fn width() f32 {
-    if (tray.menu.of == null) return @as(f32, @floatFromInt(others())) * CELL;
+    if (tray.menu.of == null) return iconsSize(others())[0];
 
     var w: f32 = 0;
     for (tray.menu.rows.items) |r| w = @max(w, text.fonts.width(.text, TEXT, r.label, true));
@@ -110,7 +112,13 @@ fn width() f32 {
 }
 
 fn height() f32 {
-    return if (tray.menu.of == null) CELL else @min(rowsHeight(), TALLEST);
+    return if (tray.menu.of == null) iconsSize(others())[1] else @min(rowsHeight(), TALLEST);
+}
+
+/// The width and height of `n` icons.
+fn iconsSize(n: usize) [2]f32 {
+    const rows = std.math.divCeil(usize, n, ACROSS) catch unreachable;
+    return .{ @as(f32, @floatFromInt(@min(n, ACROSS))) * CELL, @as(f32, @floatFromInt(rows)) * CELL };
 }
 
 fn rowsHeight() f32 {
@@ -150,15 +158,16 @@ fn paint(p: Pen) void {
 
 fn paintIcons(p: Pen) void {
     label.shown.target = 0;
-    var x: f32 = 0;
-    for (tray.items.items) |i| if (inRow(i)) {
-        const r: Rect = .{ .x = x, .y = 0, .w = CELL, .h = CELL };
+    var n: usize = 0;
+    for (tray.items.items) |i| if (inBox(i)) {
+        const r: Rect = .{ .x = @as(f32, @floatFromInt(n % ACROSS)) * CELL, .y = @as(f32, @floatFromInt(n / ACROSS)) * CELL, .w = CELL, .h = CELL };
+        const middle = r.x + CELL / 2;
         if (p.hit(r, .{ .click = openApp, .right = openItsMenu, .arg = @intFromPtr(i) })) {
             p.box(r, 5, theme.now().hover);
-            pointAt(p, i, x + CELL / 2);
+            pointAt(p, i, middle);
         }
-        paintIcon(p, i, ICON, x + CELL / 2, CELL / 2);
-        x += CELL;
+        paintIcon(p, i, ICON, middle, r.y + CELL / 2);
+        n += 1;
     };
     paintLabel(p);
 }
@@ -193,7 +202,7 @@ fn paintLabel(q: Pen) void {
 
     const w = label.wide.x;
     const room = @as(f32, @floatFromInt(p.on.w)) - w;
-    p = p.at(std.math.clamp(p.x + label.middle.x - w / 2, 0, @max(room, 0)) - p.x, CELL + PAD + panels.DROP);
+    p = p.at(std.math.clamp(p.x + label.middle.x - w / 2, 0, @max(room, 0)) - p.x, height() + PAD + panels.DROP);
     p.box(.{ .x = 0, .y = 0, .w = w, .h = CELL }, 5, theme.now().surface);
     // While the box grows it uncovers the name.
     _ = p.clip(.{ .x = 0, .y = 0, .w = w - EDGE + 1, .h = CELL });
@@ -304,4 +313,11 @@ fn key(k: Key) bool {
     if (k != .escape or tray.menu.trail.items.len == 0) return false;
     goBack(0);
     return true;
+}
+
+test "a sixth icon starts a second row" {
+    try std.testing.expectEqual([2]f32{ 3 * CELL, CELL }, iconsSize(3));
+    try std.testing.expectEqual([2]f32{ 5 * CELL, CELL }, iconsSize(5));
+    try std.testing.expectEqual([2]f32{ 5 * CELL, 2 * CELL }, iconsSize(6));
+    try std.testing.expectEqual([2]f32{ 5 * CELL, 2 * CELL }, iconsSize(10));
 }
