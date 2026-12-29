@@ -12,6 +12,7 @@ const Spring = @import("draw").spring.Spring;
 const theme = @import("draw").theme;
 const controls = @import("ui").controls;
 const job = @import("platform").job;
+const loop = @import("platform").loop;
 const machine = @import("services").machine;
 const volume = @import("services").volume;
 const network = @import("services").network;
@@ -22,8 +23,6 @@ const messages = @import("services").messages;
 const bar = @import("../bar.zig");
 const panels = @import("../panels.zig");
 
-const wifi_page = @import("wifi.zig");
-
 /// The details of one card.
 pub const Page = struct {
     opened: *const fn () void,
@@ -31,10 +30,14 @@ pub const Page = struct {
     height: *const fn () f32,
     paint: *const fn (Pen, f32) void,
     key: ?*const fn (Key) bool = null,
+    /// Moves its own parts; true while they're on their way.
+    step: ?*const fn (f32) bool = null,
+    /// Lets go of what it only needs while it shows. Called more than once.
+    left: *const fn () void = loop.nothing,
 };
 
 const pages = std.enums.directEnumArray(Card, Page, 0, .{
-    .wifi = wifi_page.page,
+    .wifi = @import("wifi.zig").page,
     .bluetooth = @import("bluetooth.zig").page,
     .sound = @import("sound.zig").page,
 });
@@ -59,7 +62,7 @@ pub const panel: panels.Panel = .{
     .grows = true,
     .opened = opened,
     .turned = turned,
-    .closed = wifi_page.forget,
+    .closed = closed,
     .scroll = scroll,
     .key = key,
     .second = second,
@@ -109,6 +112,10 @@ fn turned(kind: panels.Kind) void {
         left_tall = tall.x;
     };
     openCard(card);
+}
+
+fn closed() void {
+    for (pages) |which| which.left();
 }
 
 fn cardOf(kind: panels.Kind) ?Card {
@@ -162,10 +169,11 @@ fn step(dt: f32) bool {
     const growing = grown.step(dt);
     const resizing = tall.step(dt);
     const mixing = mix.step(dt);
+    const moving = if (page) |c| if (pages[@backingInt(c)].step) |f| f(dt) else false else false;
     if (!growing and grown.x == 0) page = null;
     if (!mixing) leaving = null;
-    if (page != .wifi and leaving != .wifi) wifi_page.forget(); // a password that was being typed
-    return growing or resizing or mixing;
+    for (std.enums.values(Card)) |c| if (page != c and leaving != c) pages[@backingInt(c)].left();
+    return growing or resizing or mixing or moving;
 }
 
 // ---- how much room everything has ----

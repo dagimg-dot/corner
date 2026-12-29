@@ -10,7 +10,7 @@ const network = @import("services").network;
 const Network = network.Network;
 const panels = @import("../panels.zig");
 
-pub const page: @import("quick.zig").Page = .{ .opened = opened, .refresh = network.refresh, .height = height, .paint = paint, .key = key };
+pub const page: @import("quick.zig").Page = .{ .opened = opened, .refresh = network.refresh, .height = height, .paint = paint, .key = key, .left = forget };
 
 const ASK: f32 = 46;
 /// The shortest and longest a WPA password can be.
@@ -30,7 +30,7 @@ fn opened() void {
 }
 
 /// Wipes the password that was being typed.
-pub fn forget() void {
+fn forget() void {
     std.crypto.secureZero(u8, &password);
     typed = 0;
     asking = "";
