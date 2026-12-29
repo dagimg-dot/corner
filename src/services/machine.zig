@@ -7,9 +7,6 @@ const job = @import("platform").job;
 
 pub var battery: Battery = .{};
 pub var load: Load = .{};
-/// The last minutes of `load`, oldest first after `at`.
-pub var history: struct { cpu: [HISTORY]u8 = @splat(0), memory: [HISTORY]u8 = @splat(0), at: usize = 0 } = .{};
-pub const HISTORY = 60;
 /// Called when any of it is different.
 pub var changed: *const fn () void = loop.nothing;
 
@@ -22,9 +19,6 @@ fn look() void {
     const before = .{ battery, load.cpu, load.memory };
     battery = .read();
     load = load.read();
-    history.cpu[history.at] = load.cpu;
-    history.memory[history.at] = load.memory;
-    history.at = (history.at + 1) % HISTORY;
     if (!std.meta.eql(before, .{ battery, load.cpu, load.memory })) changed();
 }
 

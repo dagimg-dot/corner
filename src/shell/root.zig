@@ -64,6 +64,7 @@ pub fn run() !void {
 
     try clock.start();
     try machine.start();
+    try services.activity.start();
     try niri.start();
     try volume.start();
     try network.start();

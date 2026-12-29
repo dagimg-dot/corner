@@ -1,4 +1,5 @@
 //! What goes on in the system. They never draw: they keep state and say when it changed.
+pub const activity = @import("activity.zig");
 pub const audio = @import("audio.zig");
 pub const backlight = @import("backlight.zig");
 pub const bluetooth = @import("bluetooth.zig");

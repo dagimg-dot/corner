@@ -1,122 +1,280 @@
-//! How busy the processor and the memory are, and which programs hold the most
-//! of it.
+//! The whole machine: every core, the memory, the network, the disk, the fans
+//! and the power.
 const std = @import("std");
 const surface = @import("draw").surface;
 const Pen = surface.Pen;
-const text = @import("draw").text;
+const Rect = surface.Rect;
+const Color = @import("draw").canvas.Color;
 const theme = @import("draw").theme;
-const job = @import("platform").job;
+const Spring = @import("draw").spring.Spring;
+const activity = @import("services").activity;
 const machine = @import("services").machine;
-const rows = @import("ui").rows;
 const panels = @import("../panels.zig");
 
-const WIDTH: f32 = 292;
-const GRAPH: f32 = 40;
-const BLOCK: f32 = 24 + GRAPH + 16;
-const TOP = 5;
+const WIDTH: f32 = 304;
+const GAP: f32 = 8;
+/// Inside a box, on every side.
+const PAD: f32 = 12;
+const LINE: f32 = 16;
+const HALF: f32 = (WIDTH - GAP) / 2;
+/// How wide the words and the charts are in half a box.
+const INNER: f32 = HALF - 2 * PAD;
 
-pub const panel: panels.Panel = .{ .w = WIDTH, .most = HEIGHT, .height = height, .paint = paint, .opened = opened, .second = second };
-const HEIGHT = 2 * BLOCK + rows.FACT + 8 + rows.HEADING + TOP * rows.FACT;
+const CORES: f32 = 64;
+/// The names of the two kinds of cores.
+const KINDS: f32 = 4 + LINE;
+const PROCESSOR: f32 = PAD + LINE + PAD + CORES + PAD;
+const CHART: f32 = 64;
+const MIDDLE: f32 = PAD + LINE + PAD + CHART + 2 * (PAD + LINE) + PAD;
+const FACTS: f32 = PAD + LINE + 8 + LINE + PAD;
+const MOST = PROCESSOR + KINDS + GAP + MIDDLE + GAP + FACTS;
 
-const Program = struct { name: [32]u8 = undefined, len: usize = 0, kb: u64 = 0 };
-var top: [TOP]Program = @splat(.{});
-var seconds: u8 = 0;
+pub const panel: panels.Panel = .{ .w = WIDTH, .most = MOST, .height = height, .paint = paint, .step = step, .opened = opened, .closed = activity.close };
 
-fn height() f32 {
-    return HEIGHT;
-}
+/// Everything grows from nothing when the panel opens, and then follows.
+var cores: [activity.MOST_CORES]Spring = @splat(settling);
+var memory: Spring = settling;
+/// 1 when a second has just been added to the network, 0 once it has moved into its place.
+var slide: Spring = settling;
+/// Bytes a second for each point of height, as a power of two, so it glides from KB to MB.
+var zoom: Spring = settling;
+
+/// Like `amount`, but it stops once what is left is too small to see: these move every second.
+const settling: Spring = .{ .x = 0, .target = 0, .pull = 289, .brake = 34, .near = 0.01 };
 
 fn opened(_: panels.Kind) void {
-    seconds = 0;
-    look();
+    activity.open(arrived);
+    for (&cores) |*s| s.jump(0);
+    memory.jump(0);
+    slide.jump(0);
+    zoom.jump(scaleOf(&activity.network));
 }
 
-fn second() void {
-    seconds = (seconds + 1) % 3;
-    if (seconds == 0) look();
-}
-
-fn look() void {
-    _ = job.run(&.{ "ps", "-eo", "rss=,comm=" }, "", gotPrograms, 0);
-}
-
-fn gotPrograms(_: usize, ok: bool, out: []const u8) void {
-    if (!ok) return;
-    top = most(out);
+fn arrived() void {
+    for (activity.cores, cores[0..activity.cores.len]) |core, *s| s.target = core.busy;
+    slide.jump(1);
+    slide.target = 0;
+    zoom.target = scaleOf(&activity.network);
     panels.draw();
 }
 
-/// The programs with the most memory. Those with the same name count as one.
-fn most(out: []const u8) [TOP]Program {
-    var names: std.StringHashMapUnmanaged(u64) = .empty;
-    defer names.deinit(std.heap.c_allocator);
-    var lines = std.mem.tokenizeScalar(u8, out, '\n');
-    while (lines.next()) |line| {
-        const trimmed = std.mem.trimStart(u8, line, " ");
-        const space = std.mem.indexOfScalar(u8, trimmed, ' ') orelse continue;
-        const kb = std.fmt.parseInt(u64, trimmed[0..space], 10) catch continue;
-        const slot = names.getOrPutValue(std.heap.c_allocator, trimmed[space + 1 ..], 0) catch return top;
-        slot.value_ptr.* += kb;
-    }
+fn step(dt: f32) bool {
+    var moving = false;
+    for (cores[0..activity.cores.len]) |*s| moving = s.step(dt) or moving;
+    for ([_]*Spring{ &memory, &slide, &zoom }) |s| moving = s.step(dt) or moving;
+    return moving;
+}
 
-    var best: [TOP]Program = @splat(.{});
-    var it = names.iterator();
-    while (it.next()) |e| {
-        const i = for (best, 0..) |b, i| {
-            if (e.value_ptr.* > b.kb) break i;
-        } else continue;
-        std.mem.copyBackwards(Program, best[i + 1 ..], best[i .. TOP - 1]);
-        const len = @min(e.key_ptr.len, best[i].name.len);
-        best[i].len = len;
-        best[i].kb = e.value_ptr.*;
-        @memcpy(best[i].name[0..len], e.key_ptr.*[0..len]);
-    }
-    return best;
+fn height() f32 {
+    memory.target = used();
+    return MOST - if (firstStrong() == 0) KINDS else 0;
+}
+
+fn used() f32 {
+    const l = machine.load;
+    return if (l.total_kb == 0) 0 else @as(f32, @floatFromInt(l.memory_kb)) / @as(f32, @floatFromInt(l.total_kb));
+}
+
+/// Where the performance cores begin; 0 when all cores are the same.
+fn firstStrong() usize {
+    for (activity.cores, 0..) |core, i| if (core.strength == 1) return i;
+    return 0;
 }
 
 fn paint(p: Pen) void {
-    const load = machine.load;
-    var buf: [48]u8 = undefined;
-    graph(p, 0, "Processor", std.fmt.bufPrint(&buf, "{d}%", .{load.cpu}) catch "", &machine.history.cpu);
-    graph(p, BLOCK, "Memory", std.fmt.bufPrint(&buf, "{d:.1} of {d:.1} GB", .{ gb(load.memory_kb), gb(load.total_kb) }) catch "", &machine.history.memory);
-
-    // The rows start on the same line as the graphs.
-    const q = p.at(-rows.PAD, 0);
-    const w = WIDTH + 2 * rows.PAD;
-    var y = rows.fact(q, 2 * BLOCK, w, "Swap", std.fmt.bufPrint(&buf, "{d:.1} GB", .{gb(load.swap_kb)}) catch "") + 8;
-    y = rows.heading(q, y, "Most memory");
-    for (&top) |*t| {
-        if (t.kb == 0) break;
-        y = rows.fact(q, y, w, t.name[0..t.len], if (t.kb < 1000 * 1024)
-            std.fmt.bufPrint(&buf, "{d} MB", .{t.kb / 1024}) catch ""
-        else
-            std.fmt.bufPrint(&buf, "{d:.1} GB", .{gb(t.kb)}) catch "");
-    }
+    var y: f32 = 0;
+    y += paintProcessor(p) + GAP;
+    paintMemory(p.at(0, y));
+    paintNetwork(p.at(HALF + GAP, y));
+    y += MIDDLE + GAP;
+    paintFacts(p.at(0, y));
 }
 
-fn gb(kb: u64) f32 {
-    return @as(f32, @floatFromInt(kb)) / 1024 / 1024;
+fn box(p: Pen, w: f32, h: f32) void {
+    p.box(.{ .x = 0, .y = 0, .w = w, .h = h }, 5, theme.now().raised);
 }
 
-/// The last three minutes as bars, the newest on the right.
-fn graph(p: Pen, y: f32, name: []const u8, value: []const u8, history: *const [machine.HISTORY]u8) void {
+/// Its name at the start of a line `w` wide and its value at the end.
+fn line(p: Pen, w: f32, y: f32, name: []const u8, value: []const u8, col: Color) void {
+    _ = p.write(.text, 13, PAD, y + LINE / 2, name, theme.now().muted);
+    p.writeEnd(.text, 13, PAD + w, y + LINE / 2, value, col);
+}
+
+fn title(p: Pen, w: f32, name: []const u8, value: []const u8) void {
+    _ = p.write(.semibold, 13, PAD, PAD + LINE / 2, name, theme.now().on);
+    p.writeEnd(.text, 13, PAD + w, PAD + LINE / 2, value, theme.now().on);
+}
+
+/// What is still empty in a chart. Mixed here: a solid colour is far quicker to
+/// draw than one that lets the box shine through.
+fn empty() Color {
+    return theme.now().raised.mix(theme.now().on, 0.12);
+}
+
+/// Returns how high it is.
+fn paintProcessor(p: Pen) f32 {
     const t = theme.now();
-    _ = p.write(.semibold, 14, 0, y + 8, name, t.on);
-    p.writeEnd(.text, 13, WIDTH, y + 8, value, t.muted);
+    const strong = firstStrong();
+    const h = PROCESSOR + if (strong > 0) KINDS else 0;
+    const w = WIDTH - 2 * PAD;
+    var buf: [8]u8 = undefined;
+    box(p, WIDTH, h);
+    title(p, w, "Processor", if (activity.known) std.fmt.bufPrint(&buf, "{d:.0}%", .{activity.busy * 100}) catch "" else "");
 
-    const gap = 1.5;
-    const each = (WIDTH + gap) / @as(f32, machine.HISTORY);
-    for (0..machine.HISTORY) |i| {
-        const percent: f32 = @floatFromInt(history[(machine.history.at + i) % machine.HISTORY]);
-        const h = @max(GRAPH * percent / 100, 1);
-        p.box(.{ .x = @as(f32, @floatFromInt(i)) * each, .y = y + 24 + GRAPH - h, .w = each - gap, .h = h }, 1, if (percent >= 90) t.red else t.secondary);
+    const n: f32 = @floatFromInt(@max(activity.cores.len, 1));
+    const gap: f32 = if (n <= 8) 8 else if (n <= 16) 4 else 1;
+    const each = (w + gap) / n;
+    const bottom = PAD + LINE + PAD + CORES;
+    for (activity.cores, cores[0..activity.cores.len], 0..) |core, s, i| {
+        const x = PAD + @as(f32, @floatFromInt(i)) * each;
+        // As tall as the core is strong.
+        const tall = p.snap(CORES * core.strength);
+        const r: Rect = .{ .x = x, .y = bottom - tall, .w = each - gap, .h = tall };
+        const radius = @min(3, r.w / 4);
+        p.box(r, radius, empty());
+
+        const full = @max(tall * std.math.clamp(s.x, 0, 1), 2);
+        const before = p.clip(.{ .x = r.x, .y = p.snap(bottom - full), .w = r.w, .h = full });
+        p.box(r, radius, t.primary);
+        p.unclip(before);
     }
+
+    if (strong > 0) {
+        const cy = bottom + 4 + LINE / 2;
+        _ = p.write(.text, 12, PAD, cy, "Efficiency", t.muted);
+        _ = p.write(.text, 12, PAD + @as(f32, @floatFromInt(strong)) * each, cy, "Performance", t.muted);
+    }
+    return h;
 }
 
-test "programs with one name add up, the biggest first" {
-    const best = most("  100 zig\n 5000 brave\n 7000 brave\n  300 niri\n 9000 claude\n   10 a b\n    1 sh\n");
-    try std.testing.expectEqualStrings("brave", best[0].name[0..best[0].len]);
-    try std.testing.expectEqual(12000, best[0].kb);
-    try std.testing.expectEqualStrings("claude", best[1].name[0..best[1].len]);
-    try std.testing.expectEqualStrings("a b", best[4].name[0..best[4].len]);
+fn paintMemory(p: Pen) void {
+    const t = theme.now();
+    const l = machine.load;
+    const left = l.total_kb -| l.memory_kb;
+    const full = l.memory >= 90; // where the meter in the bar turns red too
+    var buf: [16]u8 = undefined;
+    box(p, HALF, MIDDLE);
+    title(p, INNER, "Memory", size(l.memory_kb, &buf));
+
+    // Two rows of eight squares, filled column by column.
+    const gap = 4;
+    const w = (INNER + gap) / 8;
+    const h = (CHART + gap) / 2;
+    for (0..16) |i| {
+        const r: Rect = .{
+            .x = PAD + @as(f32, @floatFromInt(i / 2)) * w,
+            .y = PAD + LINE + PAD + @as(f32, @floatFromInt(i % 2)) * h,
+            .w = w - gap,
+            .h = h - gap,
+        };
+        p.box(r, 2, empty());
+
+        const part = std.math.clamp(memory.x * 16 - @as(f32, @floatFromInt(i)), 0, 1);
+        if (part == 0) continue;
+        const before = p.clip(.{ .x = r.x, .y = r.y, .w = p.snap(r.w * part), .h = r.h });
+        p.box(r, 2, if (full) t.red else t.secondary);
+        p.unclip(before);
+    }
+
+    const y = PAD + LINE + PAD + CHART + PAD;
+    line(p, INNER, y, "Available", size(left, &buf), if (full) t.red else t.on);
+    line(p, INNER, y + LINE + PAD, "Swap", size(l.swap_kb, &buf), t.on);
+}
+
+/// Room for what came in, above what went out.
+const IN: f32 = 38;
+const OUT: f32 = 24;
+/// Less than this never fills the chart, so a quiet network looks quiet.
+const QUIET: f32 = 20_000;
+
+fn scaleOf(network: []const activity.Flow) f32 {
+    var most: f32 = QUIET / IN;
+    for (network) |f| most = @max(most, f.in / IN, f.out / OUT);
+    return @log2(most);
+}
+
+fn paintNetwork(p: Pen) void {
+    const t = theme.now();
+    box(p, HALF, MIDDLE);
+    title(p, INNER, "Network", "");
+
+    const each: f32 = 6;
+    const top = PAD + LINE + PAD;
+    const scale = @exp2(zoom.x);
+    const before = p.clip(.{ .x = PAD, .y = top, .w = INNER, .h = CHART });
+    for (activity.network, 0..) |f, i| {
+        // The oldest has just left on the left.
+        const x = PAD + (@as(f32, @floatFromInt(i)) - 1 + slide.x) * each;
+        const in = std.math.clamp(f.in / scale, 2, IN);
+        const out = std.math.clamp(f.out / scale, 2, OUT);
+        p.box(.{ .x = x, .y = top + IN - in, .w = 4, .h = in }, 1, t.secondary);
+        p.box(.{ .x = x, .y = top + CHART - OUT, .w = 4, .h = out }, 1, t.raised.mix(t.secondary, 0.4));
+    }
+    p.unclip(before);
+
+    const now = activity.network[activity.HISTORY - 1];
+    var buf: [16]u8 = undefined;
+    const y = top + CHART + PAD;
+    line(p, INNER, y, "Download", flow(now.in, &buf), t.on);
+    line(p, INNER, y + LINE + PAD, "Upload", flow(now.out, &buf), t.on);
+}
+
+fn paintFacts(p: Pen) void {
+    const t = theme.now();
+    const right = p.at(HALF + GAP, 0);
+    const second = PAD + LINE + 8;
+    var buf: [16]u8 = undefined;
+    box(p, WIDTH, FACTS);
+
+    line(p, INNER, PAD, "Disk read", flow(activity.disk.in, &buf), t.on);
+    line(p, INNER, second, "Disk write", flow(activity.disk.out, &buf), t.on);
+    if (activity.fans) |v| line(right, INNER, PAD, "Fans", if (v == 0) "Off" else std.fmt.bufPrint(&buf, "{d:.0}%", .{v * 100}) catch "", t.on);
+    if (activity.watts) |v| line(right, INNER, second, "Power", std.fmt.bufPrint(&buf, "{d:.0} W", .{v}) catch "", t.on);
+}
+
+/// Nothing until it has been measured.
+fn flow(bytes: f32, buf: []u8) []const u8 {
+    return if (activity.known) speed(bytes, buf) else "";
+}
+
+/// Never three digits, so it fits beside its name.
+fn speed(bytes: f32, buf: []u8) []const u8 {
+    const kb = bytes / 1000;
+    return if (kb < 0.05)
+        "0 KB/s"
+    else if (kb < 9.95)
+        std.fmt.bufPrint(buf, "{d:.1} KB/s", .{kb}) catch ""
+    else if (kb < 99.5)
+        std.fmt.bufPrint(buf, "{d:.0} KB/s", .{kb}) catch ""
+    else if (kb < 9_950)
+        std.fmt.bufPrint(buf, "{d:.1} MB/s", .{kb / 1000}) catch ""
+    else if (kb < 99_500)
+        std.fmt.bufPrint(buf, "{d:.0} MB/s", .{kb / 1000}) catch ""
+    else
+        std.fmt.bufPrint(buf, "{d:.1} GB/s", .{kb / 1_000_000}) catch "";
+}
+
+fn size(kb: u64, buf: []u8) []const u8 {
+    return if (kb < 1000 * 1024)
+        std.fmt.bufPrint(buf, "{d} MB", .{kb / 1024}) catch ""
+    else
+        std.fmt.bufPrint(buf, "{d:.1} GB", .{@as(f32, @floatFromInt(kb)) / 1024 / 1024}) catch "";
+}
+
+test "speeds stay short, also where the unit changes" {
+    var buf: [16]u8 = undefined;
+    for ([_]struct { f32, []const u8 }{
+        .{ 0, "0 KB/s" },
+        .{ 2_600, "2.6 KB/s" },
+        .{ 9_960, "10 KB/s" },
+        .{ 99_600, "0.1 MB/s" },
+        .{ 9_960_000, "10 MB/s" },
+        .{ 99_600_000, "0.1 GB/s" },
+        .{ 3_400_000_000, "3.4 GB/s" },
+    }) |case| try std.testing.expectEqualStrings(case[1], speed(case[0], &buf));
+}
+
+test "the busiest second fills the chart, and a quiet network doesn't" {
+    try std.testing.expectApproxEqAbs(@log2(QUIET / IN), scaleOf(&.{.{ .in = 900 }}), 0.001);
+    try std.testing.expectApproxEqAbs(OUT, 4_800_000 / @exp2(scaleOf(&.{ .{ .in = 900 }, .{ .out = 4_800_000 } })), 0.01);
 }
