@@ -1,6 +1,7 @@
 //! Desktop notifications: receives them as org.freedesktop.Notifications on the
 //! session bus, keeps the newest, joins those of one person and answers the
-//! apps. How they look and how long they show is up to others.
+//! apps. How they look and how long they show is up to others. The list outlives
+//! a restart of the shell, in memory that is gone after logout: never on a disk.
 const std = @import("std");
 const c = @import("platform").c;
 const dbus = @import("platform").dbus;
@@ -12,6 +13,10 @@ const mpris = @import("mpris.zig");
 
 const gpa = std.heap.c_allocator;
 
+extern fn rename(from: [*:0]const u8, to: [*:0]const u8) c_int;
+
+const O_WRONLY_CREAT_TRUNC = 0o1 | 0o100 | 0o1000;
+
 const NAME = "org.freedesktop.Notifications";
 const PATH = "/org/freedesktop/Notifications";
 
@@ -20,6 +25,8 @@ const KEEP = 50;
 const SAME_CHAT = 600;
 /// The longest side kept of a picture sent as pixels.
 const MAX_SIDE = 96;
+/// The least ms between two times the list is written down.
+const SAVE_MS = 500;
 
 pub const Kind = enum { other, music, photo, battery, download, chat, terminal };
 
@@ -60,6 +67,8 @@ pub const Message = struct {
     /// In ms; -1 leaves it to us, 0 is forever.
     timeout: i32 = -1,
     at: i64 = 0,
+    /// From the shell itself, which says it again if it still holds: not kept.
+    own: bool = false,
 };
 
 /// Newest first.
@@ -87,6 +96,8 @@ var next_id: u32 = 0;
 /// Needs `dbus.start`.
 pub fn start() void {
     next_id = @truncate(@as(u64, @intCast(c.time(null))));
+    load();
+    loop.beforeSleep(keep) catch |err| std.log.err("can't keep the messages: {t}", .{err});
     const b = dbus.session orelse return;
     _ = dbus.sd_bus_add_object(b, null, PATH, handle, null);
     if (dbus.sd_bus_request_name(b, NAME, dbus.TAKE_TURNS) < 0) std.log.err("can't receive notifications", .{});
@@ -148,7 +159,7 @@ pub fn clear() void {
 
 pub fn markRead() void {
     for (list.items) |m| m.unread = false;
-    changed();
+    touched();
 }
 
 /// Shows a message from the shell itself, which stays until `remove`, in the
@@ -158,7 +169,7 @@ pub fn tell(id: ?u32, title: []const u8, body: []const u8) !u32 {
     errdefer arena.deinit();
     const a = arena.allocator();
     const new = try a.create(Message);
-    new.* = .{ .arena = undefined, .id = id orelse nextId(), .app = "Corner", .title = try a.dupe(u8, title), .body = try plain(a, body), .critical = true, .silent = true, .at = c.time(null) };
+    new.* = .{ .arena = undefined, .id = id orelse nextId(), .app = "Corner", .title = try a.dupe(u8, title), .body = try plain(a, body), .critical = true, .silent = true, .at = c.time(null), .own = true };
     new.arena = arena;
     const its = new.id;
     add(new);
@@ -176,7 +187,7 @@ fn takeOut(m: *Message) void {
     _ = list.orderedRemove(i);
     removed(m);
     drop(m);
-    changed();
+    touched();
 }
 
 fn signalAction(id: u32, key: [*:0]const u8) void {
@@ -440,7 +451,7 @@ fn add(new: *Message) void {
     arrived(new, before);
     if (before) |b| takeOut(b);
     while (list.items.len > KEEP) takeOut(list.items[KEEP]);
-    changed();
+    touched();
 }
 
 /// Whether a message is about the song of this player.
@@ -465,6 +476,143 @@ fn join(a: std.mem.Allocator, before: *Message) ![]const []const u8 {
     if (before.earlier.len > 0) try out.append(a, try a.dupe(u8, before.earlier[before.earlier.len - 1]));
     if (before.body.len > 0) try out.append(a, try a.dupe(u8, before.body));
     return out.items;
+}
+
+// ---- kept over a restart ----
+
+/// What is kept of a message, a line of JSON each. Pictures that were sent as
+/// pixels aren't.
+const Kept = struct {
+    id: u32,
+    app: []const u8 = "",
+    desktop: []const u8 = "",
+    title: []const u8 = "",
+    body: []const u8 = "",
+    earlier: []const []const u8 = &.{},
+    count: u32 = 1,
+    icons: []const []const u8 = &.{},
+    picture: []const u8 = "",
+    kind: Kind = .other,
+    /// The app may still be listening for them.
+    actions: []const Action = &.{},
+    opens: bool = false,
+    critical: bool = false,
+    music: bool = false,
+    unread: bool = true,
+    at: i64 = 0,
+};
+
+var dirty = false;
+var saved_at: i64 = 0;
+
+/// The list is different.
+fn touched() void {
+    dirty = true;
+    changed();
+}
+
+/// Writes the list down before the loop sleeps, but while messages pour in only
+/// every so often. For `loop.beforeSleep`.
+fn keep(ms: i64) i64 {
+    if (!dirty) return loop.NEVER;
+    if (ms - saved_at < SAVE_MS) return saved_at + SAVE_MS - ms;
+    dirty = false;
+    saved_at = ms;
+    save() catch |err| std.log.err("can't keep the messages: {t}", .{err});
+    return loop.NEVER;
+}
+
+/// One file for each session, readable by nobody else.
+fn keptPath(buf: []u8, end: []const u8) ?[*:0]const u8 {
+    const dir = c.getenv("XDG_RUNTIME_DIR") orelse return null;
+    const display = std.fs.path.basename(std.mem.span(c.getenv("WAYLAND_DISPLAY") orelse return null));
+    return std.mem.printSentinel(buf, "{s}/corner-messages-{s}{s}", .{ dir, display, end }, 0) catch null;
+}
+
+fn save() !void {
+    var pb: [256]u8 = undefined;
+    var nb: [256]u8 = undefined;
+    const file = keptPath(&pb, "") orelse return;
+    const new = keptPath(&nb, ".new") orelse return;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const bytes = try encode(arena.allocator());
+
+    const fd = c.open(new, O_WRONLY_CREAT_TRUNC | c.O_CLOEXEC, @as(c_uint, 0o600));
+    if (fd < 0) return error.Open;
+    var done: usize = 0;
+    while (done < bytes.len) {
+        const n = c.write(fd, bytes.ptr + done, bytes.len - done);
+        if (n <= 0) break;
+        done += @intCast(n);
+    }
+    _ = c.close(fd);
+    if (done != bytes.len or rename(new, file) != 0) return error.Write;
+}
+
+fn encode(a: std.mem.Allocator) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    for (list.items) |m| if (!m.own) {
+        var k: Kept = undefined;
+        inline for (comptime std.meta.fieldNames(Kept)) |name| @field(k, name) = @field(m, name);
+        try out.appendSlice(a, try std.json.Stringify.valueAlloc(a, k, .{}));
+        try out.append(a, '\n');
+    };
+    return out.items;
+}
+
+fn load() void {
+    var pb: [256]u8 = undefined;
+    // Not waiting for whatever else might be lying there under that name.
+    const fd = c.open(keptPath(&pb, "") orelse return, c.O_RDONLY | c.O_NONBLOCK | c.O_CLOEXEC);
+    if (fd < 0) return;
+    defer _ = c.close(fd);
+
+    var all: std.ArrayList(u8) = .empty;
+    defer all.deinit(gpa);
+    var buf: [16 * 1024]u8 = undefined;
+    while (all.items.len < 8 << 20) {
+        const n = c.read(fd, &buf, buf.len);
+        if (n <= 0) break;
+        all.appendSlice(gpa, buf[0..@intCast(n)]) catch return;
+    }
+    restore(all.items);
+}
+
+/// Takes back what an earlier shell kept, without a popup or a sound. `bytes`
+/// can be anything: a line that isn't a message is left out.
+fn restore(bytes: []const u8) void {
+    var lines = std.mem.tokenizeScalar(u8, bytes, '\n');
+    while (lines.next()) |line| {
+        if (list.items.len == KEEP) break;
+        bring(line) catch |err| std.log.warn("a kept message is left out: {t}", .{err});
+    }
+}
+
+fn bring(line: []const u8) !void {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    errdefer arena.deinit();
+    const a = arena.allocator();
+    const k = try std.json.parseFromSliceLeaky(Kept, a, line, .{ .allocate = .alloc_always, .ignore_unknown_fields = true });
+    if (k.id == 0 or byId(k.id) != null) return error.Id;
+
+    const m = try a.create(Message);
+    m.* = .{ .arena = undefined, .id = k.id };
+    inline for (comptime std.meta.fieldNames(Kept)) |name| @field(m, name) = @field(k, name);
+
+    // A list of numbers parses as a string too, and it need not be text.
+    for ([_][]const u8{ m.app, m.title, m.body }) |str| if (!std.unicode.utf8ValidateSlice(str)) return error.Text;
+    for (m.earlier) |str| if (!std.unicode.utf8ValidateSlice(str)) return error.Text;
+    for (m.actions) |each| if (!std.unicode.utf8ValidateSlice(each.label)) return error.Text;
+    // Kept sane: they're added to and subtracted from.
+    m.count = std.math.clamp(m.count, 1, 9999);
+    m.at = std.math.clamp(m.at, 0, c.time(null));
+    m.earlier = m.earlier[m.earlier.len -| 2..];
+    m.actions = m.actions[0..@min(m.actions.len, 3)];
+
+    m.arena = arena;
+    try list.append(gpa, m);
+    next_id = @max(next_id, m.id); // new ones don't get the same
 }
 
 const introspection: [*:0]const u8 =
@@ -533,6 +681,41 @@ test "messages of one person join, others and critical ones don't, 50 stay" {
     }
     try std.testing.expectEqual(50, list.items.len);
     try std.testing.expectEqual(50, unread());
+}
+
+test "the list is kept over a restart, and a broken line loses only its message" {
+    std.testing.log_level = .err; // the broken lines below are warned about
+    defer {
+        clear();
+        list.clearAndFree(gpa);
+    }
+    next_id = 0;
+    const m = try testMessage(7, "Chat", "Abel", "hi \"there\"\nሰላም");
+    m.actions = &.{.{ .key = "yes", .label = "Yes" }};
+    add(m);
+    markRead();
+    _ = try tell(8, "Your settings weren't applied", "line 3");
+
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const bytes = try encode(arena.allocator());
+    clear();
+    restore(bytes);
+    try std.testing.expectEqual(1, list.items.len); // the shell's own isn't kept
+    const back = list.items[0];
+    try std.testing.expectEqualStrings("hi \"there\"\nሰላም", back.body);
+    try std.testing.expectEqualStrings("yes", back.actions[0].key);
+    try std.testing.expect(!back.unread);
+    try std.testing.expect(next_id >= 7);
+    restore(bytes);
+    try std.testing.expectEqual(1, list.items.len); // no id twice
+
+    clear();
+    restore("{\"id\":0}\n{\"id\":3,\"title\":[255]}\nnot json\n\x00\xff\n{\"id\":4,\"title\":\"ok\",\"count\":4294967295,\"at\":-9223372036854775808,\"new\":[1]}\n{\"id\":");
+    try std.testing.expectEqual(1, list.items.len);
+    try std.testing.expectEqualStrings("ok", list.items[0].title);
+    try std.testing.expectEqual(9999, list.items[0].count);
+    try std.testing.expectEqual(0, list.items[0].at);
 }
 
 test "pixels an app sends are only read when their sizes add up" {
