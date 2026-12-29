@@ -32,6 +32,7 @@ const apps = @import("panels/tray.zig");
 const power = @import("power.zig");
 const popups = @import("messages/popups.zig");
 const wallpaper = @import("wallpaper.zig");
+const curtain = @import("curtain.zig");
 pub const remote = @import("remote.zig");
 
 test {
@@ -83,6 +84,7 @@ pub fn run() !void {
     try popups.start();
     try panels.start();
     try osd.start();
+    try curtain.start();
     config.follow() catch |err| std.log.warn("changed settings need a restart: {t}", .{err});
     custom.apply();
     custom.readIcons();
@@ -173,6 +175,7 @@ fn volumeChanged() void {
 }
 
 fn outputReady(o: *globals.Output) void {
+    curtain.ensure(o);
     wallpaper.ensure(o);
     bar.ensure(o);
 }
@@ -182,6 +185,7 @@ fn outputGone(o: *globals.Output) void {
     popups.forget(o);
     osd.forget(o);
     power.forget(o);
+    curtain.forget(o);
     wallpaper.remove(o);
     bar.remove(o);
 }

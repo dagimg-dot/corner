@@ -12,8 +12,15 @@ const Spring = @import("draw").spring.Spring;
 const theme = @import("draw").theme;
 const controls = @import("ui").controls;
 const job = @import("platform").job;
+const curtain = @import("curtain.zig");
 
-const Action = struct { icon: Icon, name: []const u8, run: []const []const u8 };
+const Action = struct {
+    icon: Icon,
+    name: []const u8,
+    run: []const []const u8,
+    /// It ends the session.
+    last: bool = false,
+};
 
 /// Our own program, wherever it's installed.
 const SELF = "/proc/self/exe";
@@ -22,9 +29,9 @@ const actions = [_]Action{
     .{ .icon = .lock, .name = "Lock", .run = &.{ SELF, "lock" } },
     .{ .icon = .moon, .name = "Sleep", .run = &.{ SELF, "sleep" } },
     // Through niri: ending the session through logind breaks the login screen.
-    .{ .icon = .logout, .name = "Log out", .run = &.{ "niri", "msg", "action", "quit", "--skip-confirmation" } },
-    .{ .icon = .restart, .name = "Restart", .run = &.{ "systemctl", "reboot" } },
-    .{ .icon = .power, .name = "Shut down", .run = &.{ "systemctl", "poweroff" } },
+    .{ .icon = .logout, .name = "Log out", .run = &.{ "niri", "msg", "action", "quit", "--skip-confirmation" }, .last = true },
+    .{ .icon = .restart, .name = "Restart", .run = &.{ "systemctl", "reboot" }, .last = true },
+    .{ .icon = .power, .name = "Shut down", .run = &.{ "systemctl", "poweroff" }, .last = true },
 };
 
 const SIDE: f32 = 112;
@@ -105,5 +112,5 @@ fn key(_: *Surface, k: Key) void {
 
 fn pick(i: usize) void {
     close();
-    job.launch(actions[i].run);
+    if (actions[i].last) curtain.close(actions[i].run) else job.launch(actions[i].run);
 }

@@ -48,6 +48,13 @@ pub fn draw(p: Pen, pose: Pose, x: f32, y: f32, side: f32, away: f32, big: canva
     }
 }
 
+/// The mark on its way from a whole square, at 0, to its two pieces, at 1.
+pub fn drawCut(p: Pen, side: f32, cut: f32, big: canvas.Color, small: canvas.Color) void {
+    const square: surface.Rect = .{ .x = 0, .y = 0, .w = side, .h = side };
+    p.cut(square, .{ .x = side, .y = side, .r = side }, null, big);
+    p.cut(square, null, .{ .x = side, .y = side, .r = side * (1 + cut * (CUT / WHOLE - 1)) }, small);
+}
+
 /// The mark over a whole picture: the big piece rises from its corner, the small
 /// one is the rest.
 pub fn fill(cv: *canvas.Canvas, small: canvas.Color, between: canvas.Color, big: canvas.Color) void {

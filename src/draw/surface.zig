@@ -98,6 +98,8 @@ pub const Options = struct {
     margin: [4]i32 = .{ 0, 0, 0, 0 },
     /// Room kept free of windows; -1 ignores what others keep.
     zone: i32 = 0,
+    /// One colour all over: a single pixel, stretched.
+    flat: bool = false,
     keyboard: enum(u32) { none = 0, always = 1, on_click = 2 } = .none,
 };
 
@@ -109,6 +111,7 @@ pub const Surface = struct {
     viewport: ?*wl.Proxy = null,
     frac: ?*wl.Proxy = null,
     scale120: u32 = 0,
+    flat: bool = false,
     w: u32 = 0,
     h: u32 = 0,
 
@@ -135,6 +138,7 @@ pub const Surface = struct {
 
         const layer = wl.getLayerSurface(shell, self.proxy, o.output.proxy, o.layer, o.name) orelse return error.LayerSurface;
         self.layer = layer;
+        self.flat = o.flat and self.viewport != null;
         wl.layerSetSize(layer, o.w, o.h);
         wl.layerSetAnchor(layer, o.anchor);
         wl.layerSetExclusiveZone(layer, o.zone);
@@ -204,8 +208,8 @@ pub const Surface = struct {
         if (self.frame_cb != null) return;
 
         const s = self.scale();
-        const pw: usize = @intFromFloat(@round(@as(f32, @floatFromInt(self.w)) * s));
-        const ph: usize = @intFromFloat(@round(@as(f32, @floatFromInt(self.h)) * s));
+        const pw: usize = if (self.flat) 1 else @intFromFloat(@round(@as(f32, @floatFromInt(self.w)) * s));
+        const ph: usize = if (self.flat) 1 else @intFromFloat(@round(@as(f32, @floatFromInt(self.h)) * s));
         const buf = for (&self.buffers) |*b| {
             if (!b.busy) break b;
         } else return; // both on screen; a release brings us back
@@ -217,7 +221,7 @@ pub const Surface = struct {
         self.area_count = 0;
         self.view.paint(self, .{ .cv = &cv, .s = s, .on = self });
 
-        if (self.viewport != null and self.scale120 != 0) {
+        if (self.flat or (self.viewport != null and self.scale120 != 0)) {
             wl.viewportSetDestination(self.viewport.?, @intCast(self.w), @intCast(self.h));
         } else wl.surfaceSetBufferScale(self.proxy, self.output.scale);
         wl.surfaceAttach(self.proxy, buf.proxy);
