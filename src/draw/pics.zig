@@ -18,8 +18,9 @@ pub const Pic = struct {
     state: enum { loading, ready, missing } = .loading,
     users: usize = 1,
 
+    /// Null while there's nothing to see, also when it came without pixels.
     pub fn picture(p: *const Pic) ?Picture {
-        return if (p.state == .ready) .{ .w = p.w, .h = p.h, .px = p.px } else null;
+        return if (p.px.len > 0) .{ .w = p.w, .h = p.h, .px = p.px } else null;
     }
 };
 
@@ -123,6 +124,12 @@ fn plainPath(name: []const u8, buf: []u8) []const u8 {
     const scheme = "file://";
     if (!std.mem.startsWith(u8, name, scheme) or name.len > buf.len) return name;
     return std.Uri.percentDecodeBackwards(buf, name[scheme.len..]);
+}
+
+test "a picture without pixels is none" {
+    const empty = try own(&.{}, 0, 0);
+    defer drop(empty);
+    try std.testing.expectEqual(null, empty.picture());
 }
 
 test "file addresses" {
