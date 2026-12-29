@@ -45,6 +45,25 @@ pub fn slider(p: Pen, x: f32, cy: f32, w: f32, value: f32, move: *const fn (usiz
     p.box(.{ .x = knob - KNOB, .y = cy - KNOB, .w = 2 * KNOB, .h = 2 * KNOB }, KNOB, t.primary);
 }
 
+/// How tall `choices` is.
+pub const CHOICES: f32 = 38;
+
+/// A few words side by side of which one is chosen, `w` wide with the top left
+/// at the pen. A click gets the number of the word.
+pub fn choices(p: Pen, w: f32, words: []const []const u8, chosen: ?usize, back: Color, click: *const fn (usize) void) void {
+    const t = theme.now();
+    p.box(.{ .x = 0, .y = 0, .w = w, .h = CHOICES }, 5, back);
+
+    const n: f32 = @floatFromInt(words.len);
+    const each = (w - 6 - 2 * (n - 1)) / n;
+    for (words, 0..) |word, i| {
+        const r: Rect = .{ .x = 3 + @as(f32, @floatFromInt(i)) * (each + 2), .y = 3, .w = each, .h = CHOICES - 6 };
+        const over = p.hit(r, .{ .click = click, .arg = i });
+        if (chosen == i) p.box(r, 3, t.hover);
+        p.writeMid(.medium, 13, r.x + each / 2, r.y + r.h / 2, word, if (chosen == i or over) t.on else t.muted);
+    }
+}
+
 // What the buttons of a player do.
 pub fn previous(_: usize) void {
     mpris.command("Previous");

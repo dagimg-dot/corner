@@ -13,9 +13,8 @@ const CELL: f32 = 46;
 const ROW: f32 = 42;
 const WEEKDAYS: f32 = 56;
 const GRID: f32 = WEEKDAYS + 18;
-const CHOICE: f32 = 38;
 
-pub const panel: panels.Panel = .{ .w = 7 * CELL, .most = GRID + 6 * ROW + 10 + CHOICE, .height = height, .paint = paint, .opened = opened };
+pub const panel: panels.Panel = .{ .w = 7 * CELL, .most = GRID + 6 * ROW + 10 + controls.CHOICES, .height = height, .paint = paint, .opened = opened };
 
 const Leading = enum { gregorian, ethiopian };
 
@@ -88,7 +87,7 @@ fn shownMonth(title: []u8, subtitle: []u8) Month {
 fn height() f32 {
     var a: [40]u8 = undefined;
     var b: [60]u8 = undefined;
-    return GRID + @as(f32, @floatFromInt(shownMonth(&a, &b).weeks())) * ROW + 10 + CHOICE;
+    return GRID + @as(f32, @floatFromInt(shownMonth(&a, &b).weeks())) * ROW + 10 + controls.CHOICES;
 }
 
 fn paint(p: Pen) void {
@@ -127,14 +126,7 @@ fn paint(p: Pen) void {
     }
 
     const y = GRID + @as(f32, @floatFromInt(weeks)) * ROW + 10;
-    p.box(.{ .x = 0, .y = y, .w = panel.w, .h = CHOICE }, 5, t.raised);
-    for ([_]Leading{ .gregorian, .ethiopian }, [_][]const u8{ "Gregorian", "Ethiopian" }, 0..) |which, name, n| {
-        const w = (panel.w - 8) / 2;
-        const r: surface.Rect = .{ .x = 3 + @as(f32, @floatFromInt(n)) * (w + 2), .y = y + 3, .w = w, .h = CHOICE - 6 };
-        const over = p.hit(r, .{ .click = lead, .arg = n });
-        if (first == which) p.box(r, 3, t.hover);
-        p.writeMid(.medium, 13, r.x + w / 2, r.y + r.h / 2, name, if (first == which or over) t.on else t.muted);
-    }
+    controls.choices(p.at(0, y), panel.w, &.{ "Gregorian", "Ethiopian" }, @backingInt(first), t.raised, lead);
 }
 
 fn turn(forward: usize) void {
