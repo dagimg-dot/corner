@@ -1,4 +1,5 @@
-# Prints the sound outputs, microphones and playing apps as one JSON object.
-printf '{"output":"%s","input":"%s","sinks":%s,"sources":%s,"apps":%s}' \
-    "$(pactl get-default-sink)" "$(pactl get-default-source)" \
-    "$(pactl -f json list sinks)" "$(pactl -f json list sources)" "$(pactl -f json list sink-inputs)"
+# Prints everything the sound page shows: pactl's whole list as one line of JSON,
+# then PipeWire's settings (the default devices and which app is pinned where).
+pactl -f json list
+echo # pactl ends without a new line
+pw-metadata -n default

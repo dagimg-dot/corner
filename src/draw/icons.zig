@@ -70,6 +70,7 @@ pub const Icon = enum {
     memory,
     message,
     microphone,
+    microphone_off,
     moon,
     mouse,
     music,
@@ -205,6 +206,11 @@ const drawings: std.enums.EnumArray(Icon, []const Part) = .init(.{
     .microphone = &.{
         .{ .faint_body, .{ .box = .{ 8.75, 2.75, 15.25, 14.25, 3.25 } } },
         .{ .line, .{ .path = "M5 11.5A7 7 0 0 0 19 11.5M12 18.5V21.25" } },
+    },
+    .microphone_off = &.{
+        .{ .faint_body, .{ .box = .{ 8.75, 2.75, 15.25, 14.25, 3.25 } } },
+        .{ .faint_line, .{ .path = "M5 11.5A7 7 0 0 0 19 11.5M12 18.5V21.25" } },
+        .{ .slash, .{ .path = "M3.75 3.75L20.25 20.25" } },
     },
     .moon = &.{
         .{ .faint_shape, .{ .disc = .{ 12, 12, 8.75 } } },
