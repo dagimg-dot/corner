@@ -59,6 +59,9 @@ pub fn build(b: *std.Build) void {
     layers.get(.draw).addImport("ft", ft.createModule());
     layers.get(.draw).linkSystemLibrary("freetype2", .{});
 
+    layers.get(.services).addCSourceFile(.{ .file = b.path("src/services/volume.c"), .flags = &.{"-Wall"} });
+    layers.get(.services).linkSystemLibrary("libpulse", .{});
+
     for (std.enums.values(Layer)) |layer| {
         const tests = b.addTest(.{ .name = @tagName(layer), .root_module = layers.get(layer) });
         test_step.dependOn(&b.addRunArtifact(tests).step);
