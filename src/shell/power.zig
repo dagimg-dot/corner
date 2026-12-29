@@ -28,8 +28,8 @@ const actions = [_]Action{
 };
 
 const SIDE: f32 = 112;
-const GAP: f32 = 6;
-const PAD: f32 = 10;
+const GAP: f32 = 8;
+const PAD: f32 = 12;
 const AROUND = controls.AROUND;
 const W = AROUND * 2 + PAD * 2 + SIDE * actions.len + GAP * (actions.len - 1);
 const H = AROUND * 2 + PAD * 2 + SIDE;
@@ -89,8 +89,8 @@ fn paint(_: *Surface, p: Pen) void {
         const lit = b.hit(r, .{ .click = pick, .arg = i });
         const ink = if (lit) t.on_primary else t.on;
         b.box(r, 5, if (lit) t.primary else t.raised);
-        b.icon(a.icon, 26, SIDE / 2, SIDE / 2 - 12, ink);
-        b.writeMid(.medium, 13.5, SIDE / 2, SIDE / 2 + 22, a.name, ink);
+        b.icon(a.icon, 26, SIDE / 2, SIDE / 2 - 14, ink);
+        b.writeMid(.medium, 13.5, SIDE / 2, SIDE / 2 + 20, a.name, ink);
         b.writeEnd(.medium, 12, SIDE - 12, 16, &.{'1' + @as(u8, @intCast(i))}, ink.alpha(0.65));
     }
 }

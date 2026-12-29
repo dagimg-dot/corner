@@ -41,6 +41,8 @@ const BAR_H = 26;
 pub const SURFACE_H = GAP + BAR_H;
 const MID: f32 = GAP + BAR_H / 2;
 const EDGE: f32 = GAP + 3;
+/// The bell is narrower than its place, so it ends as far from the corner as the clock starts.
+const RIGHT: f32 = EDGE - 1;
 /// Space inside a clickable piece, left and right of its content.
 const PAD = 8;
 const ITEM_H: f32 = 20;
@@ -237,9 +239,9 @@ const Bar = struct {
 
         self.button_count = 0;
         self.paintSide(p, &left, EDGE);
-        self.paintSide(p, &right, all - EDGE - right.total);
+        self.paintSide(p, &right, all - RIGHT - right.total);
         // In the middle, unless a long side needs the room.
-        self.paintSide(p, &center, @max(@min((all - center.total) / 2, all - EDGE - right.total - SIDE_GAP - center.total), EDGE + left.total + SIDE_GAP));
+        self.paintSide(p, &center, @max(@min((all - center.total) / 2, all - RIGHT - right.total - SIDE_GAP - center.total), EDGE + left.total + SIDE_GAP));
     }
 
     /// The pieces of the left, the middle or the right.

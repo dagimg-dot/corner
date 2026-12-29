@@ -11,12 +11,12 @@ const rows = @import("ui").rows;
 const panels = @import("../panels.zig");
 
 const WIDTH: f32 = 292;
-const GRAPH: f32 = 44;
-const BLOCK: f32 = 26 + GRAPH + 14;
+const GRAPH: f32 = 40;
+const BLOCK: f32 = 24 + GRAPH + 16;
 const TOP = 5;
 
 pub const panel: panels.Panel = .{ .w = WIDTH, .most = HEIGHT, .height = height, .paint = paint, .opened = opened, .second = second };
-const HEIGHT = 2 * BLOCK + rows.FACT + rows.HEADING + TOP * rows.FACT;
+const HEIGHT = 2 * BLOCK + rows.FACT + 8 + rows.HEADING + TOP * rows.FACT;
 
 const Program = struct { name: [32]u8 = undefined, len: usize = 0, kb: u64 = 0 };
 var top: [TOP]Program = @splat(.{});
@@ -80,11 +80,14 @@ fn paint(p: Pen) void {
     graph(p, 0, "Processor", std.fmt.bufPrint(&buf, "{d}%", .{load.cpu}) catch "", &machine.history.cpu);
     graph(p, BLOCK, "Memory", std.fmt.bufPrint(&buf, "{d:.1} of {d:.1} GB", .{ gb(load.memory_kb), gb(load.total_kb) }) catch "", &machine.history.memory);
 
-    var y = rows.fact(p, 2 * BLOCK - 8, WIDTH, "Swap", std.fmt.bufPrint(&buf, "{d:.1} GB", .{gb(load.swap_kb)}) catch "") + 8;
-    y = rows.heading(p, y - 6, "Most memory") + 6;
+    // The rows start on the same line as the graphs.
+    const q = p.at(-rows.PAD, 0);
+    const w = WIDTH + 2 * rows.PAD;
+    var y = rows.fact(q, 2 * BLOCK, w, "Swap", std.fmt.bufPrint(&buf, "{d:.1} GB", .{gb(load.swap_kb)}) catch "") + 8;
+    y = rows.heading(q, y, "Most memory");
     for (&top) |*t| {
         if (t.kb == 0) break;
-        y = rows.fact(p, y, WIDTH, t.name[0..t.len], if (t.kb < 1000 * 1024)
+        y = rows.fact(q, y, w, t.name[0..t.len], if (t.kb < 1000 * 1024)
             std.fmt.bufPrint(&buf, "{d} MB", .{t.kb / 1024}) catch ""
         else
             std.fmt.bufPrint(&buf, "{d:.1} GB", .{gb(t.kb)}) catch "");
@@ -98,15 +101,15 @@ fn gb(kb: u64) f32 {
 /// The last three minutes as bars, the newest on the right.
 fn graph(p: Pen, y: f32, name: []const u8, value: []const u8, history: *const [machine.HISTORY]u8) void {
     const t = theme.now();
-    _ = p.write(.semibold, 14, 10, y + 11, name, t.on);
-    p.writeEnd(.text, 13, WIDTH - 10, y + 11, value, t.muted);
+    _ = p.write(.semibold, 14, 0, y + 8, name, t.on);
+    p.writeEnd(.text, 13, WIDTH, y + 8, value, t.muted);
 
-    const each = WIDTH / @as(f32, machine.HISTORY);
-    p.box(.{ .x = 0, .y = y + 26, .w = WIDTH, .h = GRAPH }, 5, t.raised);
+    const gap = 1.5;
+    const each = (WIDTH + gap) / @as(f32, machine.HISTORY);
     for (0..machine.HISTORY) |i| {
         const percent: f32 = @floatFromInt(history[(machine.history.at + i) % machine.HISTORY]);
-        const h = @max((GRAPH - 6) * percent / 100, 1);
-        p.box(.{ .x = @as(f32, @floatFromInt(i)) * each + 1, .y = y + 26 + GRAPH - 3 - h, .w = each - 2, .h = h }, 1, if (percent >= 90) t.red else t.secondary);
+        const h = @max(GRAPH * percent / 100, 1);
+        p.box(.{ .x = @as(f32, @floatFromInt(i)) * each, .y = y + 24 + GRAPH - h, .w = each - gap, .h = h }, 1, if (percent >= 90) t.red else t.secondary);
     }
 }
 

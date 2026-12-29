@@ -81,7 +81,7 @@ fn panelOf(kind: Kind) *const Panel {
     };
 }
 
-pub const PADDING: f32 = 14;
+pub const PADDING: f32 = 12;
 const RADIUS: f32 = 8;
 /// Between the bar and the panel.
 const DROP: f32 = 6;

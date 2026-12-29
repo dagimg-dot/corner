@@ -18,8 +18,8 @@ const panels = @import("../panels.zig");
 const gpa = std.heap.c_allocator;
 
 const WIDTH: f32 = 392;
-const HEADER: f32 = 42;
-const GAP: f32 = 6;
+const HEADER: f32 = 36;
+const GAP: f32 = 8;
 const EMPTY: f32 = 120;
 /// The line over an open stack: its app, "Show less" and an x.
 const TITLE: f32 = 28;
@@ -267,7 +267,7 @@ fn step(dt: f32) bool {
 fn paint(p: Pen) void {
     const t = theme.now();
     sync(messages.list.items, p.s);
-    _ = p.write(.semibold, 16, 6, 16, "Notifications", t.on);
+    _ = p.write(.semibold, 16, 0, 12, "Notifications", t.on);
 
     // "Clear all" and "No notifications" take each other's place.
     const base = p.cv.fade;
@@ -280,7 +280,7 @@ fn paint(p: Pen) void {
     }
     if (none < 1) {
         p.cv.fade = base * (1 - none);
-        _ = controls.wordButton(p, "Clear all", 13, panel.w, 16, t.on, clear, 0);
+        _ = controls.wordButton(p, "Clear all", 13, panel.w, 12, t.on, clear, 0);
     }
     p.cv.fade = base;
 
@@ -356,10 +356,10 @@ fn title(p: Pen, s: *const Stack) void {
         p.on.area_count = areas;
     };
     // Its x stands over those of the cards.
-    const cx = WIDTH - 25;
+    const cx = WIDTH - cards.PADDING - 11;
     controls.iconButton(p, .x, 14, 22, cx, TITLE / 2, t.on, removeStack, front);
-    const end = controls.wordButton(p, "Show less", 12.5, cx - 17, TITLE / 2, t.muted, showLess, front);
-    _ = p.writeFit(.semibold, 13, 14, TITLE / 2, end - 22, cards.name(s.app), t.on);
+    const end = controls.wordButton(p, "Show less", 12.5, cx - 11 - 12, TITLE / 2, t.muted, showLess, front);
+    _ = p.writeFit(.semibold, 13, cards.PADDING, TITLE / 2, end - cards.PADDING - 8, cards.name(s.app), t.on);
 }
 
 // ---- clicks ----

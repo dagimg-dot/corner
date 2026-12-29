@@ -14,13 +14,13 @@ const upower = @import("services").upower;
 
 pub const page: @import("quick.zig").Page = .{ .opened = opened, .refresh = refresh, .height = height, .paint = paint, .step = step };
 
-const PAD: f32 = 10;
-const GRAPH: f32 = 48;
+const PAD = rows.PAD;
+const GRAPH: f32 = 44;
 /// The graph with its name above and its times below.
-const CHART: f32 = rows.HEADING + GRAPH + 24;
-/// The line under the switch.
-const NOTE: f32 = 14;
-const BUTTON: f32 = 42;
+const CHART: f32 = rows.HEADING + GRAPH + 32;
+/// The switch, with what it's doing under its name.
+const SWITCH: f32 = 48;
+const BUTTON: f32 = 40;
 
 /// The button under the switch fades as the card makes room for it and takes it back.
 var offer: Spring = .amount;
@@ -53,7 +53,7 @@ fn height() f32 {
     const i = upower.info;
     const facts: f32 = @floatFromInt(1 + @as(u8, @intFromBool(i.health > 0)) + @intFromBool(i.cycles > 0) + @intFromBool(i.celsius > 0));
     var h = CHART + facts * rows.FACT;
-    if (i.stopsAt() != null) h += 8 + rows.ROW + NOTE + @as(f32, if (limiting()) BUTTON else 0);
+    if (i.stopsAt() != null) h += 8 + SWITCH + @as(f32, if (limiting()) BUTTON else 0);
     return h;
 }
 
@@ -78,20 +78,19 @@ fn paint(p: Pen, w: f32) void {
     const end = i.stopsAt() orelse return;
     const t = theme.now();
     y += 8;
-    const cy = y + rows.ROW / 2;
-    _ = p.write(.medium, 13.5, PAD, cy, std.fmt.bufPrint(&buf, "Stop at {d}%", .{end}) catch "", t.on);
+    const cy = y + SWITCH / 2;
+    _ = p.write(.medium, 13.5, PAD, cy - 9, std.fmt.bufPrint(&buf, "Stop at {d}%", .{end}) catch "", t.on);
     controls.toggle(p, w - PAD, cy, limiting(), flip, 0);
-    y += rows.ROW;
 
     const note = if (upower.failed) "Couldn't change the limit" else says(upower.once, i.limited, upower.on_battery, b, i.start, end, &buf);
-    _ = p.writeFit(.text, 12, PAD, y, w - 2 * PAD, note, if (upower.failed) t.red else t.muted);
-    y += NOTE;
+    _ = p.writeFit(.text, 12, PAD, cy + 9, w - 2 * PAD - controls.TOGGLE - 12, note, if (upower.failed) t.red else t.muted);
+    y += SWITCH;
 
     if (offer.x == 0) return;
     const fade = p.cv.fade;
     p.cv.fade = fade * offer.x;
     defer p.cv.fade = fade;
-    const r: @import("draw").surface.Rect = .{ .x = 0, .y = y + 8, .w = w, .h = BUTTON - 8 };
+    const r: @import("draw").surface.Rect = .{ .x = PAD, .y = y + 8, .w = w - 2 * PAD, .h = BUTTON - 8 };
     // Not while it fades away: a click then would turn the limit on again.
     const over = limiting() and p.hit(r, .{ .click = if (upower.once == .off) once else back });
     p.box(r, 5, if (over) t.hover.mix(t.on, 0.12) else t.hover);
@@ -121,20 +120,26 @@ fn says(wish: upower.Once, limited: bool, unplugged: bool, b: machine.Battery, s
 /// The last day in half hours, the newest on the right; charging lights up.
 fn graph(p: Pen, w: f32) void {
     const t = theme.now();
-    const cy = rows.heading(p, 0, "Last 24 hours") - 10;
+    const cy = rows.heading(p, 0, "Last 24 hours") - 12;
     p.writeEnd(.text, 12, w - PAD, cy, "Charging", t.muted);
-    p.box(.{ .x = w - PAD - p.width(.text, 12, "Charging") - 13, .y = cy - 4, .w = 8, .h = 8 }, 2, t.primary);
+    p.box(.{ .x = w - PAD - p.width(.text, 12, "Charging") - 14, .y = cy - 4, .w = 8, .h = 8 }, 2, t.primary);
 
     const b = machine.battery;
     const bars = upower.day(b.percent, b.charging and !b.full);
-    const each = (w - 6) / @as(f32, upower.BARS);
-    p.box(.{ .x = 0, .y = rows.HEADING, .w = w, .h = GRAPH }, 5, t.surface);
+    // From one line to the other: there is no gap after the last one.
+    const gap = 1.5;
+    const each = (w - 2 * PAD + gap) / @as(f32, upower.BARS);
     for (bars, 0..) |bar, n| {
-        const h = @max((GRAPH - 6) * (bar.percent orelse continue) / 100, 1);
-        // Quiet unless it was charging: the numbers below matter more.
-        p.box(.{ .x = 3 + @as(f32, @floatFromInt(n)) * each + 0.75, .y = rows.HEADING + GRAPH - 3 - h, .w = each - 1.5, .h = h }, 1, if (bar.charging) t.primary else t.secondary.alpha(0.3));
+        const x = PAD + @as(f32, @floatFromInt(n)) * each;
+        const from = p.snap(p.x + x) - p.x;
+        const wide = p.snap(p.x + x + each - gap) - p.x - from;
+        // Quiet unless it was charging: the numbers below matter more. A dot
+        // where the computer was off.
+        const h = p.snap(@max(GRAPH * (bar.percent orelse 0) / 100, 2));
+        const col = if (bar.percent == null) t.hover else if (bar.charging) t.primary else t.secondary.alpha(0.3);
+        p.box(.{ .x = from, .y = rows.HEADING + GRAPH - h, .w = wide, .h = h }, 1, col);
     }
-    times(p, w, rows.HEADING + GRAPH + 10);
+    times(p, w, rows.HEADING + GRAPH + 12);
 }
 
 /// Every sixth hour of the clock, and now.
@@ -145,14 +150,15 @@ fn times(p: Pen, w: f32, y: f32) void {
     var at = now - (@rem(read.tm.hour, 6) * 3600 + read.tm.min * 60 + read.tm.sec);
 
     while (now - at < 24 * 3600) : (at -= 6 * 3600) {
-        const x = 3 + (w - 6) * (1 - @as(f32, @floatFromInt(now - at)) / (24 * 3600));
-        if (x < 20 or x > w - 52) continue; // it wouldn't fit
+        // Each starts under its hour.
+        const x = PAD + (w - 2 * PAD) * (1 - @as(f32, @floatFromInt(now - at)) / (24 * 3600));
+        if (x > w - PAD - 64) continue; // "Now" needs the room
 
         var buf: [16]u8 = undefined;
         const then: clock.Clock = .at(at);
-        p.writeMid(.text, 11, x, y, then.format(if (config.now.clock_24h) "%H:%M" else "%-I %p", &buf), col);
+        _ = p.write(.text, 11, x, y, then.format(if (config.now.clock_24h) "%H:%M" else "%-I %p", &buf), col);
     }
-    p.writeEnd(.text, 11, w - 3, y, "Now", col);
+    p.writeEnd(.text, 11, w - PAD, y, "Now", col);
 }
 
 fn flip(_: usize) void {

@@ -6,9 +6,16 @@ const theme = @import("draw").theme;
 const controls = @import("controls.zig");
 
 pub const ROW: f32 = 40;
-pub const HEADING: f32 = 30;
+pub const HEADING: f32 = 32;
 pub const FACT: f32 = 24;
-const PAD: f32 = 10;
+
+// The columns every row keeps to.
+/// Where everything starts, and as far from the right where it ends.
+pub const PAD: f32 = 8;
+/// The middle of the icons.
+pub const ICONS: f32 = 26;
+/// Where the words beside an icon start.
+pub const TEXT: f32 = 54;
 
 pub const Row = struct {
     icon: text.Icon,
@@ -33,25 +40,24 @@ pub fn row(p: Pen, y: f32, w: f32, r: Row) f32 {
         const box: surface.Rect = .{ .x = 0, .y = y, .w = w, .h = ROW };
         if (p.hit(box, .{ .click = f, .arg = r.arg })) p.box(box, 5, t.hover);
     }
-    p.icon(r.icon, 18, PAD + 9, cy, if (r.on) t.primary else t.on);
+    p.icon(r.icon, 18, ICONS, cy, if (r.on) t.primary else t.on);
 
     var right = w - PAD;
     if (r.button) |b| right = controls.wordButton(p, b[0], 12.5, right, cy, t.on, b[1], r.arg) - 4;
     if (r.mark) |m| {
-        p.icon(m, 15, right - 7.5, cy, if (r.on) t.primary else t.muted);
-        right -= 15 + 8;
+        p.icon(m, 16, p.iconTo(m, 16, right), cy, if (r.on) t.primary else t.muted);
+        right -= 16 + 8;
     }
     if (r.detail.len > 0) {
         p.writeEnd(.text, 12, right, cy, r.detail, if (r.failed) t.red else t.muted);
-        right -= p.width(.text, 12, r.detail) + 10;
+        right -= p.width(.text, 12, r.detail) + 12;
     }
-    const x = PAD + 18 + 10;
-    _ = p.writeFit(if (r.on) .semibold else .text, 13.5, x, cy, right - x, r.text, t.on);
+    _ = p.writeFit(if (r.on) .semibold else .text, 13.5, TEXT, cy, right - TEXT, r.text, t.on);
     return y + ROW;
 }
 
 pub fn heading(p: Pen, y: f32, words: []const u8) f32 {
-    _ = p.write(.semibold, 12.5, PAD, y + HEADING - 10, words, theme.now().muted);
+    _ = p.write(.semibold, 12.5, PAD, y + HEADING - 12, words, theme.now().muted);
     return y + HEADING;
 }
 

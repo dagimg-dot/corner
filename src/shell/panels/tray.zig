@@ -21,6 +21,8 @@ const PAD: f32 = 4;
 const ROW: f32 = 34;
 const LINE: f32 = 9;
 const TEXT: f32 = 13;
+/// Where rows start and end: the dividers, the marks and the words.
+const EDGE: f32 = 10;
 const MENU_MIN: f32 = 180;
 const MENU_MAX: f32 = 320;
 const TALLEST: f32 = 560;
@@ -170,20 +172,20 @@ pub fn paintIcon(p: Pen, i: *const tray.Item, size: f32, cx: f32, cy: f32) void 
 
 fn paintRows(p: Pen, w: f32) void {
     const t = theme.now();
-    const left = 10 + gutter();
+    const left = EDGE + gutter();
     var y: f32 = 0;
 
     if (tray.menu.trail.getLastOrNull()) |parent| {
         const r: Rect = .{ .x = 0, .y = 0, .w = w, .h = ROW };
         if (p.hit(r, .{ .click = goBack })) p.box(r, 5, t.hover);
-        p.icon(.chevron_left, 16, 18, ROW / 2, t.muted);
-        _ = p.writeFit(.semibold, TEXT, left, ROW / 2, w - left - 10, parent.label, t.muted);
+        p.icon(.chevron_left, 16, p.iconFrom(.chevron_left, 16, EDGE), ROW / 2, t.muted);
+        _ = p.writeFit(.semibold, TEXT, left, ROW / 2, w - left - EDGE, parent.label, t.muted);
         y += ROW;
     }
 
     for (tray.menu.rows.items, 0..) |row, n| {
         if (row.line) {
-            p.box(.{ .x = 10, .y = y + LINE / 2, .w = w - 20, .h = 1 }, 0, t.hover);
+            p.box(.{ .x = EDGE, .y = y + LINE / 2, .w = w - 2 * EDGE, .h = 1 }, 0, t.hover);
             y += LINE;
             continue;
         }
@@ -193,13 +195,13 @@ fn paintRows(p: Pen, w: f32) void {
         const ink = if (row.enabled) t.on else t.muted.alpha(0.6);
         if (row.enabled and p.hit(r, .{ .click = choose, .arg = n })) p.box(r, 5, t.hover);
         if (row.marked) switch (row.mark) {
-            .check => p.icon(.check, 16, 18, mid, t.primary),
-            .radio => p.box(.{ .x = 14, .y = mid - 4, .w = 8, .h = 8 }, 4, t.primary),
+            .check => p.icon(.check, 16, p.iconFrom(.check, 16, EDGE), mid, t.primary),
+            .radio => p.box(.{ .x = EDGE + 2, .y = mid - 4, .w = 8, .h = 8 }, 4, t.primary),
             .none => {},
         };
-        const end: f32 = if (row.submenu) 30 else 10;
+        const end: f32 = if (row.submenu) 30 else EDGE;
         _ = p.writeFit(.text, TEXT, left, mid, w - left - end, row.label, ink);
-        if (row.submenu) p.icon(.chevron_right, 16, w - 18, mid, t.muted);
+        if (row.submenu) p.icon(.chevron_right, 16, p.iconTo(.chevron_right, 16, w - EDGE), mid, t.muted);
         y += ROW;
     }
 }

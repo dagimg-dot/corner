@@ -137,12 +137,12 @@ fn paint(_: *Surface, p: Pen) void {
         .light => .sun,
         .sound => if (level.muted) .volume_off else if (share < 0.01) .volume_none else if (share < 0.5) .volume_low else .volume,
     };
-    b.icon(icon, 20, 28, H / 2, if (level.muted) t.muted else t.on);
+    b.icon(icon, 20, b.iconFrom(icon, 20, 16), H / 2, if (level.muted) t.muted else t.on);
 
-    const bar: canvas.Rect = .{ .x = 52, .y = H / 2 - 3, .w = W - 52 - 62, .h = 6 };
+    const bar: canvas.Rect = .{ .x = 52, .y = H / 2 - 3, .w = W - 52 - 16 - b.width(.text, 13, "100") - 16, .h = 6 };
     b.box(bar, 3, t.raised);
     if (share > 0) b.box(.{ .x = bar.x, .y = bar.y, .w = @max(bar.w * share, 6), .h = 6 }, 3, if (level.muted) t.muted else t.primary);
 
     var buf: [8]u8 = undefined;
-    b.writeEnd(.text, 13, W - 18, H / 2, std.fmt.bufPrint(&buf, "{d}", .{level.percent}) catch "", if (level.muted) t.muted else t.on);
+    b.writeEnd(.text, 13, W - 16, H / 2, std.fmt.bufPrint(&buf, "{d}", .{level.percent}) catch "", if (level.muted) t.muted else t.on);
 }

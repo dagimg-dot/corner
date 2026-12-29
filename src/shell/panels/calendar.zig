@@ -20,7 +20,7 @@ const TITLE_WAY: f32 = 10;
 /// Day 0 was a Thursday: this many days after a Monday.
 const MONDAY = 3;
 
-pub const panel: panels.Panel = .{ .w = 7 * CELL, .most = GRID + 6 * ROW + 10 + controls.CHOICES, .height = height, .paint = paint, .step = step, .grows = true, .opened = opened };
+pub const panel: panels.Panel = .{ .w = 7 * CELL, .most = GRID + 6 * ROW + 12 + controls.CHOICES, .height = height, .paint = paint, .step = step, .grows = true, .opened = opened };
 
 const Leading = enum { gregorian, ethiopian };
 
@@ -152,20 +152,20 @@ fn step(dt: f32) bool {
 
 fn height() f32 {
     aim(); // the day may have changed
-    return GRID + weeks.x * ROW + 10 + controls.CHOICES;
+    return GRID + weeks.x * ROW + 12 + controls.CHOICES;
 }
 
 fn paint(p: Pen) void {
     const t = theme.now();
     paintTitles(p);
-    controls.iconButton(p, .chevron_up, 18, 32, panel.w - 52, 20, t.on, turn, 0);
-    controls.iconButton(p, .chevron_down, 18, 32, panel.w - 18, 20, t.on, turn, 1);
+    controls.iconButton(p, .chevron_up, 18, 32, panel.w - 1.5 * CELL, 20, t.on, turn, 0);
+    controls.iconButton(p, .chevron_down, 18, 32, panel.w - 0.5 * CELL, 20, t.on, turn, 1);
 
     for ([_][]const u8{ "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }, 0..) |name, i| {
         p.writeMid(.text, 12, (@as(f32, @floatFromInt(i)) + 0.5) * CELL, WEEKDAYS + 6, name, t.muted);
     }
     paintWeeks(p);
-    controls.choices(p.at(0, GRID + weeks.x * ROW + 10), panel.w, &.{ "Gregorian", "Ethiopian" }, swapped.x, t.raised, lead);
+    controls.choices(p.at(0, GRID + weeks.x * ROW + 12), panel.w, &.{ "Gregorian", "Ethiopian" }, swapped.x, t.raised, lead);
 }
 
 /// The month's name; a new one follows the weeks up or down.
@@ -185,8 +185,8 @@ fn paintTitle(p: Pen, which: Shown) void {
     var a: [40]u8 = undefined;
     var b: [60]u8 = undefined;
     const m = month(which.which, clock.now.day(), which.by, &a, &b);
-    _ = p.write(.semibold, 17, 6, 12, m.title, t.on);
-    _ = p.write(.text, 12.5, 6, 33, m.subtitle, t.secondary);
+    _ = p.write(.semibold, 17, 0, 11, m.title, t.on);
+    _ = p.write(.text, 12.5, 0, 32, m.subtitle, t.secondary);
 }
 
 /// The part of the endless strip of weeks that shows now.
@@ -230,7 +230,7 @@ fn inside(day: i64) f32 {
 fn number(p: Pen, x: f32, y: f32, value: i64, leads: f32, big: Color, small: Color) void {
     var buf: [4]u8 = undefined;
     const size = @round((10.5 + 3.5 * leads) * 2) / 2; // few sizes, as each is kept
-    p.writeMid(if (leads > 0.5) .medium else .text, size, x, y + 31 - 16 * leads, std.fmt.bufPrint(&buf, "{d}", .{value}) catch "", small.mix(big, leads));
+    p.writeMid(if (leads > 0.5) .medium else .text, size, x, y + 30 - 16 * leads, std.fmt.bufPrint(&buf, "{d}", .{value}) catch "", small.mix(big, leads));
 }
 
 fn turn(forward: usize) void {

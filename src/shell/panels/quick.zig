@@ -11,6 +11,7 @@ const Key = @import("platform").keyboard.Key;
 const Spring = @import("draw").spring.Spring;
 const theme = @import("draw").theme;
 const controls = @import("ui").controls;
+const rows = @import("ui").rows;
 const job = @import("platform").job;
 const loop = @import("platform").loop;
 const machine = @import("services").machine;
@@ -47,11 +48,18 @@ const pages = std.enums.directEnumArray(Card, Page, 0, .{
 const Card = enum { wifi, bluetooth, sound, battery };
 
 const INNER: f32 = 324;
-const GAP: f32 = 6;
+const GAP: f32 = 8;
 const HALF: f32 = (INNER - GAP) / 2;
-const HEAD: f32 = 38;
-const TILE: f32 = 58;
-const LEVEL: f32 = 38;
+const HEAD: f32 = 40;
+const TILE: f32 = 60;
+const LEVEL: f32 = 40;
+
+// The columns of every card. The rows of the details keep to them too: they
+// stand `INSET` further in, and what lights up under them starts there.
+const EDGE: f32 = INSET + rows.PAD;
+const ICONS: f32 = INSET + rows.ICONS;
+const TEXT: f32 = INSET + rows.TEXT;
+const INSET: f32 = 4;
 /// Of the details; more than that scrolls.
 const LONGEST: f32 = 400;
 
@@ -157,7 +165,7 @@ fn toggleCard(arg: usize) void {
 }
 
 fn wanted(c: Card) f32 {
-    return @min(pages[@backingInt(c)].height() + 16, LONGEST);
+    return @min(pages[@backingInt(c)].height() + INSET, LONGEST);
 }
 
 fn scroll(amount: f32) void {
@@ -200,7 +208,7 @@ fn pairHeight(own: []const Card) f32 {
 }
 
 fn soundHeight() f32 {
-    return (LEVEL + growth(.sound) * (tall.x + 10)) * rest(&.{.sound});
+    return (LEVEL + growth(.sound) * (tall.x + 8)) * rest(&.{.sound});
 }
 
 fn headHeight() f32 {
@@ -296,8 +304,8 @@ fn paintCards(p: Pen) void {
     if (brightness) |b| if (begin(p, y, LEVEL * keep, keep, fade)) |before| {
         defer end(p, before, fade);
         const q = p.at(0, y);
-        q.icon(.sun, 18, 18, LEVEL / 2, theme.now().on);
-        level(q, 0, b, slideBrightness);
+        q.icon(.sun, 18, ICONS, LEVEL / 2, theme.now().on);
+        level(q, b, slideBrightness);
     };
 }
 
@@ -323,7 +331,8 @@ fn paintHead(p: Pen) void {
     const amount = growth(.battery);
     p.box(.{ .x = 0, .y = 0, .w = INNER, .h = HEAD + amount * (tall.x + 8) }, 5, t.raised.alpha(amount));
     const cy = HEAD / 2 + 4 * amount;
-    const right = INNER - 8 * amount;
+    const power_at = p.iconTo(.power, 18, INNER - EDGE);
+    const lock_at = power_at - 36;
 
     const b = machine.battery;
     if (b.present) {
@@ -332,24 +341,23 @@ fn paintHead(p: Pen) void {
         const percent = std.fmt.bufPrint(&percent_buf, "{d}%", .{b.percent}) catch "";
         const limit = if (upower.found and upower.info.limited) upower.info.stopsAt() else null;
         const words = batteryText(b, limit, &buf);
-        const x = 6 + 12 * amount;
-        const gap = x + p.width(.semibold, 14, percent) + 8;
+        const gap = EDGE + p.width(.semibold, 14, percent) + 8;
         const after = gap + p.width(.text, 14, words);
 
         const opens = upower.found or page == .battery;
         if (opens) {
             // The words and their arrow; once open, the card's whole top.
-            const short = after + 24;
-            const long = right - 55 - 17 - 4;
-            const r: surface.Rect = .{ .x = 0, .y = cy - 16, .w = short + (long - short) * amount, .h = 32 };
+            const short = after + 28 - INSET;
+            const long = lock_at - 17 - 4 - INSET;
+            const r: surface.Rect = .{ .x = INSET, .y = cy - 16, .w = short + (long - short) * amount, .h = 32 };
             if (p.hit(r, .{ .click = toggleCard, .arg = @backingInt(Card.battery) }) and amount == 0) p.box(r, 5, t.hover);
-            p.icon(if (amount > 0.5) .chevron_down else .chevron_right, 16, after + 12, cy, t.muted);
+            p.icon(if (amount > 0.5) .chevron_down else .chevron_right, 16, after + 14, cy, t.muted);
         }
-        _ = p.write(.semibold, 14, x, cy, percent, t.on);
+        _ = p.write(.semibold, 14, EDGE, cy, percent, t.on);
         _ = p.write(.text, 14, gap, cy, words, t.muted);
     }
-    controls.iconButton(p, .lock, 18, 34, right - 55, cy, t.on, lock, 0);
-    controls.iconButton(p, .power, 18, 34, right - 18, cy, t.on, power, 0);
+    controls.iconButton(p, .lock, 18, 34, lock_at, cy, t.on, lock, 0);
+    controls.iconButton(p, .power, 18, 34, power_at, cy, t.on, power, 0);
     details(p.at(0, HEAD + 8 * amount), INNER, .battery);
 }
 
@@ -414,23 +422,25 @@ fn tile(p: Pen, w: f32, o: Tile) void {
     const over = p.hit(head, if (o.card) |c| .{ .click = toggleCard, .arg = @backingInt(c) } else .{ .click = o.action });
     p.box(r, 5, if (over and amount == 0) t.hover else t.raised);
 
-    const square: surface.Rect = .{ .x = 10, .y = 11, .w = 36, .h = 36 };
+    const cy = TILE / 2;
+    const square: surface.Rect = .{ .x = ICONS - 18, .y = cy - 18, .w = 36, .h = 36 };
     const over_icon = o.card != null and p.hit(square, .{ .click = o.action });
     const idle = if (over or over_icon) t.on.alpha(0.16) else t.hover;
     p.box(square, 5, if (!o.on) idle else if (over_icon) t.primary.mix(t.on, 0.15) else t.primary);
-    p.icon(o.icon, 18, 28, 29, if (o.on) t.on_primary else t.on);
+    p.icon(o.icon, 18, ICONS, cy, if (o.on) t.on_primary else t.on);
 
-    const room = @max(w, HALF) - 56 - @as(f32, if (o.card != null) 28 else 8);
-    _ = p.writeFit(.medium, 13, 56, 20, room, o.title, t.on);
-    _ = p.writeFit(.text, 12, 56, 38, room, o.detail, t.muted);
+    const room = @max(w, HALF) - TEXT - EDGE - @as(f32, if (o.card != null) 14 else 0);
+    _ = p.writeFit(.medium, 13, TEXT, cy - 9, room, o.title, t.on);
+    _ = p.writeFit(.text, 12, TEXT, cy + 9, room, o.detail, t.muted);
     if (o.card) |c| {
-        p.icon(if (amount > 0.5) .chevron_down else .chevron_right, 16, w - 16, 29, t.muted);
+        const arrow: text.Icon = if (amount > 0.5) .chevron_down else .chevron_right;
+        p.icon(arrow, 16, p.iconTo(arrow, 16, w - EDGE), cy, t.muted);
         details(p.at(0, TILE), w, c);
     }
 }
 
-/// The details below a card's first row. They keep their size; the card
-/// uncovers them.
+/// The details below a card's first row, as far from its bottom as from its
+/// sides. They keep their size; the card uncovers them.
 fn details(p: Pen, w: f32, c: Card) void {
     if (page != c or grown.x < 0.02) return;
     const shown = std.math.clamp((grown.x - 0.3) / 0.6, 0, 1);
@@ -441,10 +451,10 @@ fn details(p: Pen, w: f32, c: Card) void {
     const which = pages[@backingInt(c)];
     // Only what can never fit scrolls: a card that's still growing shows no scrollbar.
     const content = which.height();
-    const scrolls = if (content + 16 > LONGEST) content else 0;
-    const q, const before = place.begin(p.at(0, (1 - shown) * 10), .{ .x = 8, .y = 0, .w = w - 12, .h = tall.x - 8 }, scrolls);
+    const scrolls = if (content + INSET > LONGEST) content else 0;
+    const q, const before = place.begin(p.at(0, (1 - shown) * 10), .{ .x = INSET, .y = 0, .w = w - INSET - 1, .h = tall.x - INSET }, scrolls);
     defer p.unclip(before);
-    which.paint(q, w - 16);
+    which.paint(q, w - 2 * INSET);
 }
 
 fn paintSound(p: Pen, h: f32) void {
@@ -452,22 +462,24 @@ fn paintSound(p: Pen, h: f32) void {
     const amount = growth(.sound);
     p.box(.{ .x = 0, .y = 0, .w = INNER, .h = h }, 5, t.raised.alpha(amount));
 
-    const q = p.at(4 * amount, 5 * amount);
+    const q = p.at(0, 4 * amount);
     const muted = volume.state.muted;
-    controls.iconButton(q, if (muted) .volume_off else .volume, 18, 32, 18, LEVEL / 2, t.on, toggleMute, 0);
-    level(q, 8 * amount, volume.state.level, slideVolume);
+    controls.iconButton(q, if (muted) .volume_off else .volume, 18, 32, ICONS, LEVEL / 2, t.on, toggleMute, 0);
+    level(q, volume.state.level, slideVolume);
 
-    const more: surface.Rect = .{ .x = INNER - 26 - 8 * amount, .y = 3, .w = 24, .h = 32 };
+    const arrow: text.Icon = if (amount > 0.5) .chevron_down else .chevron_right;
+    const arrow_at = q.iconTo(arrow, 16, INNER - EDGE);
+    const more: surface.Rect = .{ .x = arrow_at - 12, .y = 4, .w = 24, .h = 32 };
     if (q.hit(more, .{ .click = toggleCard, .arg = @backingInt(Card.sound) })) q.box(more, 5, t.hover);
-    q.icon(if (amount > 0.5) .chevron_down else .chevron_right, 16, more.x + 12, LEVEL / 2, t.muted);
-    details(p.at(0, LEVEL + 10 * amount), INNER, .sound);
+    q.icon(arrow, 16, arrow_at, LEVEL / 2, t.muted);
+    details(p.at(0, LEVEL + 8 * amount), INNER, .sound);
 }
 
-/// A slider with its value, after an icon. `less` makes it that much shorter.
-fn level(p: Pen, less: f32, value: f32, move: *const fn (usize, f32, bool) void) void {
+/// A slider with its value, after an icon. Both stop before the arrow of the sound.
+fn level(p: Pen, value: f32, move: *const fn (usize, f32, bool) void) void {
     var buf: [8]u8 = undefined;
-    const right = INNER - 36 - less;
-    controls.slider(p, 44, LEVEL / 2, right - 40 - 44, value, move, 0);
+    const right = INNER - EDGE - 24;
+    controls.slider(p, TEXT, LEVEL / 2, right - 40 - TEXT, value, move, 0);
     p.writeEnd(.text, 13, right, LEVEL / 2, std.fmt.bufPrint(&buf, "{d}%", .{@as(u32, @intFromFloat(@round(value * 100)))}) catch "", theme.now().muted);
 }
 

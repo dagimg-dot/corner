@@ -349,13 +349,20 @@ pub const Pen = struct {
         return text.fonts.drawMid(p.cv, face, size * p.s, (p.x + x) * p.s, (p.y + cy) * p.s, str, col, true) / p.s - p.x;
     }
 
+    /// Text whose last letter ends exactly at `right`.
     pub fn writeEnd(p: Pen, face: text.Face, size: f32, right: f32, cy: f32, str: []const u8, col: Color) void {
-        _ = p.write(face, size, right - p.width(face, size, str), cy, str, col);
+        _ = p.write(face, size, right - p.ink(face, size, str)[1], cy, str, col);
     }
 
     pub fn writeMid(p: Pen, face: text.Face, size: f32, cx: f32, cy: f32, str: []const u8, col: Color) void {
         const seen = p.ink(face, size, str);
         _ = p.write(face, size, cx - (seen[0] + seen[1]) / 2, cy, str, col);
+    }
+
+    /// Centered text, cut with "…" when it's wider than `max`.
+    pub fn writeMidFit(p: Pen, face: text.Face, size: f32, cx: f32, cy: f32, max: f32, str: []const u8, col: Color) void {
+        var buf: [320]u8 = undefined;
+        p.writeMid(face, size, cx, cy, text.fonts.fit(face, size * p.s, str, max * p.s, &buf), col);
     }
 
     /// Text cut with "…" when it's wider than `max`.
@@ -367,6 +374,15 @@ pub const Pen = struct {
     /// An icon `size` wide with its middle at (cx, cy).
     pub fn icon(p: Pen, which: text.Icon, size: f32, cx: f32, cy: f32, col: Color) void {
         text.fonts.icon(p.cv, which, size * p.s, (p.x + cx - size / 2) * p.s, (p.y + cy) * p.s, col);
+    }
+
+    /// Where the middle of an icon goes for its visible part to start, or end, at `x`.
+    pub fn iconFrom(p: Pen, which: text.Icon, size: f32, x: f32) f32 {
+        return x + size / 2 - text.fonts.iconInk(which, size * p.s)[0] / p.s;
+    }
+
+    pub fn iconTo(p: Pen, which: text.Icon, size: f32, x: f32) f32 {
+        return x + size / 2 - text.fonts.iconInk(which, size * p.s)[1] / p.s;
     }
 
     /// Makes `r` react to the pointer. Returns whether the pointer is on it.

@@ -25,12 +25,13 @@ pub fn iconButton(p: Pen, which: text.Icon, size: f32, side: f32, cx: f32, cy: f
     p.icon(which, size, cx, cy, col);
 }
 
-/// Words that can be clicked, ending at `right`. Returns where they start.
+/// Words that can be clicked. They end at `right`, and what lights up around
+/// them reaches a little further. Returns where that starts.
 pub fn wordButton(p: Pen, label: []const u8, size: f32, right: f32, cy: f32, col: Color, click: *const fn (usize) void, arg: usize) f32 {
     const w = p.width(.text, size, label) + 16;
-    const r: Rect = .{ .x = right - w, .y = cy - 14, .w = w, .h = 28 };
+    const r: Rect = .{ .x = right + 8 - w, .y = cy - 14, .w = w, .h = 28 };
     if (p.hit(r, .{ .click = click, .arg = arg })) p.box(r, 5, theme.now().hover);
-    p.writeMid(.text, size, r.x + w / 2, cy, label, col);
+    p.writeEnd(.text, size, right, cy, label, col);
     return r.x;
 }
 

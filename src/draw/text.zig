@@ -228,17 +228,33 @@ pub const Fonts = struct {
         return pen;
     }
 
+    /// Where the visible part of an icon starts and ends, in its square.
+    pub fn iconInk(self: *Fonts, which: Icon, px: f32) [2]f32 {
+        const bits = self.iconBits(which, px) orelse return .{ 0, px };
+        const n = icons.side(px);
+        var start = n;
+        var end: usize = 0;
+        for (bits, 0..) |b, i| if (b > 50) {
+            start = @min(start, i % n);
+            end = @max(end, i % n + 1);
+        };
+        return if (end == 0) .{ 0, px } else .{ @floatFromInt(start), @floatFromInt(end) };
+    }
+
     /// Draws an icon `px` wide from `x`, its square centered on `cy`.
     pub fn icon(self: *Fonts, cv: *canvas.Canvas, which: Icon, px: f32, x: f32, cy: f32, col: canvas.Color) void {
-        const alloc = self.arena.allocator();
-        const key = keyOf(.icons, px, @backingInt(which), 0);
-        const bits = if (self.cache.get(key)) |g| g.bits else drawn: {
-            const bits = (if (self.own_icons.get(which)) |mask| icons.shrink(alloc, mask, px) else icons.draw(alloc, which, self.icon_style, px)) catch return;
-            self.cache.put(alloc, key, .{ .bits = bits }) catch {};
-            break :drawn bits;
-        };
+        const bits = self.iconBits(which, px) orelse return;
         const n = icons.side(px);
         cv.mask(bits, n, n, @intFromFloat(@round(x)), @intFromFloat(@round(cy - px / 2)), col);
+    }
+
+    fn iconBits(self: *Fonts, which: Icon, px: f32) ?[]const u8 {
+        const alloc = self.arena.allocator();
+        const key = keyOf(.icons, px, @backingInt(which), 0);
+        if (self.cache.get(key)) |g| return g.bits;
+        const bits = (if (self.own_icons.get(which)) |mask| icons.shrink(alloc, mask, px) else icons.draw(alloc, which, self.icon_style, px)) catch return null;
+        self.cache.put(alloc, key, .{ .bits = bits }) catch {};
+        return bits;
     }
 
     /// The longest prefix of `s` that fits `max` px, with "…" when cut.

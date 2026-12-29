@@ -18,8 +18,8 @@ const controls = @import("controls.zig");
 
 const gpa = std.heap.c_allocator;
 
-const PADDING: f32 = 14;
-const GAP: f32 = 9;
+pub const PADDING: f32 = 12;
+const GAP: f32 = 8;
 const HEADER: f32 = 22;
 const ICON: f32 = 22;
 const PICTURE: f32 = 56;

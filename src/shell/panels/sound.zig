@@ -18,7 +18,7 @@ const panels = @import("../panels.zig");
 pub const page: quick.Page = .{ .opened = audio.refresh, .refresh = audio.refresh, .height = height, .paint = paint, .step = step, .key = key, .left = left };
 
 /// The microphone's slider.
-const LEVEL: f32 = 38;
+const LEVEL: f32 = 40;
 const NOTE: f32 = 24;
 /// An app: its name, what it plays when it says, and its slider.
 const NAME: f32 = 30;
@@ -26,8 +26,8 @@ const TITLE: f32 = 16;
 const SLIDER: f32 = 32;
 /// A choice of where an app plays.
 const CHOICE: f32 = 30;
-/// Where words start beside a row's icon.
-const TEXT: f32 = 38;
+const PAD = rows.PAD;
+const TEXT = rows.TEXT;
 const MOST = 96;
 
 const Part = union(enum) { heading: []const u8, output: usize, input: usize, level, listening, app: usize, choices: usize, end };
@@ -170,9 +170,9 @@ fn paint(p: Pen, w: f32) void {
                 level(q, w, LEVEL / 2, if (d.muted) .microphone_off else .microphone, d.volume, d.muted, muteMic, slideMic, 0);
             },
             .listening => {
-                q.icon(.microphone, 14, 19, NOTE / 2, t.secondary);
+                q.icon(.microphone, 14, rows.ICONS, NOTE / 2, t.secondary);
                 var buf: [400]u8 = undefined;
-                _ = q.writeFit(.text, 12.5, TEXT, NOTE / 2, w - TEXT - 10, listeners(&buf, audio.state.listening), t.muted);
+                _ = q.writeFit(.text, 12.5, TEXT, NOTE / 2, w - TEXT - PAD, listeners(&buf, audio.state.listening), t.muted);
             },
             .app => |n| paintApp(q, w, audio.state.apps[n], &kept[i]),
             .choices => |n| paintChoices(q, w, item.h, audio.state.apps[n]),
@@ -204,19 +204,20 @@ fn choice(p: Pen, w: f32, d: audio.Device, icon: text.Icon, click: *const fn (us
     });
 }
 
-/// A mute button, a slider and how loud it is; muted looks switched off.
+/// A mute button, a slider and how loud it is; muted looks switched off. The
+/// slider is as long as the one on top of the card.
 fn level(p: Pen, w: f32, cy: f32, icon: text.Icon, value: f32, muted: bool, mute: *const fn (usize) void, move: *const fn (usize, f32, bool) void, arg: usize) void {
     const t = theme.now();
-    controls.iconButton(p, icon, 17, 30, 19, cy, if (muted) t.muted else t.on, mute, arg);
+    controls.iconButton(p, icon, 18, 32, rows.ICONS, cy, if (muted) t.muted else t.on, mute, arg);
 
     const fade = p.cv.fade;
     if (muted) p.cv.fade = fade * 0.35;
-    controls.slider(p, TEXT - 2, cy, w - TEXT - 52, value, move, arg);
+    controls.slider(p, TEXT, cy, w - TEXT - PAD - 64, value, move, arg);
     p.cv.fade = fade;
 
     var buf: [8]u8 = undefined;
     const words = if (muted) "Muted" else std.fmt.bufPrint(&buf, "{d}%", .{@as(u32, @intFromFloat(@round(value * 100)))}) catch "";
-    p.writeEnd(.text, 13, w - 10, cy, words, t.muted);
+    p.writeEnd(.text, 13, w - PAD, cy, words, t.muted);
 }
 
 fn paintApp(p: Pen, w: f32, app: audio.App, row: *Row) void {
@@ -227,21 +228,23 @@ fn paintApp(p: Pen, w: f32, app: audio.App, row: *Row) void {
     if (row.pic == null) row.pic = pics.get(&app.icons, side, side, .contain);
     const pic = row.pic;
     if (pic != null and pic.?.state == .ready) {
-        p.image(pic.?.picture().?, .{ .x = p.snap(11), .y = p.snap(cy - 8), .w = 16, .h = 16 }, 3);
-    } else if (pic == null or pic.?.state == .missing) p.icon(.music, 15, 19, cy, t.muted);
+        p.image(pic.?.picture().?, .{ .x = p.snap(p.x + rows.ICONS - 8) - p.x, .y = p.snap(p.y + cy - 8) - p.y, .w = 16, .h = 16 }, 3);
+    } else if (pic == null or pic.?.state == .missing) p.icon(.music, 16, rows.ICONS, cy, t.muted);
 
     // Where it plays, when there is something to choose: only an app that was
     // given its own output names it, the others just have the arrow.
-    var end = w - 4;
+    var end = w - PAD;
     if (audio.state.outputs.len > 1) {
         var buf: [320]u8 = undefined;
         const where = text.fonts.fit(.text, 12 * p.s, outputName(app.pinned), 124 * p.s, &buf);
-        const wide: f32 = if (where.len > 0) p.width(.text, 12, where) + 32 else 28;
-        const r: Rect = .{ .x = end - wide, .y = cy - 14, .w = wide, .h = 28 };
         const shows = open and choosing == app.id;
+        const arrow: text.Icon = if (shows) .chevron_down else .chevron_right;
+        const arrow_at = p.iconTo(arrow, 16, end);
+        const from = arrow_at - 16 - if (where.len > 0) p.width(.text, 12, where) + 4 else @as(f32, 0);
+        const r: Rect = .{ .x = from, .y = cy - 14, .w = w - from, .h = 28 };
         if (p.hit(r, .{ .click = toggleChoices, .arg = app.id }) or shows) p.box(r, 5, t.hover);
         if (where.len > 0) _ = p.write(.text, 12, r.x + 8, cy, where, t.on);
-        p.icon(if (shows) .chevron_down else .chevron_right, 13, r.x + r.w - 14, cy, t.muted);
+        p.icon(arrow, 16, arrow_at, cy, t.muted);
         end = r.x - 4;
     }
 
@@ -251,26 +254,26 @@ fn paintApp(p: Pen, w: f32, app: audio.App, row: *Row) void {
     const x = p.writeFit(.medium, 13.5, TEXT, cy, end - TEXT - @as(f32, if (listens) 24 else 4), app.name, t.on);
     if (listens) p.icon(.microphone, 13, x + 13, cy, t.secondary);
 
-    if (app.title.len > 0) _ = p.writeFit(.text, 12, TEXT, NAME + 6, w - TEXT - 10, app.title, t.muted);
+    if (app.title.len > 0) _ = p.writeFit(.text, 12, TEXT, NAME + 6, w - TEXT - PAD, app.title, t.muted);
 
     level(p, w, appHeight(app) - SLIDER / 2 - 2, if (app.muted) .volume_off else .volume, app.volume, app.muted, muteApp, slideApp, app.id);
 }
 
 fn paintChoices(p: Pen, w: f32, h: f32, app: audio.App) void {
     const t = theme.now();
-    p.box(.{ .x = TEXT - 8, .y = 2, .w = w - TEXT + 8, .h = h - 8 }, 5, t.surface);
+    p.box(.{ .x = TEXT - 12, .y = 2, .w = w - TEXT + 12 - PAD, .h = h - 8 }, 5, t.surface);
 
     var y: f32 = 5;
     for (0..audio.state.outputs.len + 1) |i| {
         // The first one follows the main output; the rest stay where chosen.
         const d: ?audio.Device = if (i == 0) null else audio.state.outputs[i - 1];
         const chosen = app.pinned == if (d) |o| o.serial else null;
-        const r: Rect = .{ .x = TEXT - 5, .y = y, .w = w - TEXT + 2, .h = CHOICE };
+        const r: Rect = .{ .x = TEXT - 9, .y = y, .w = w - TEXT + 6 - PAD, .h = CHOICE };
 
         const over = p.hit(r, .{ .click = choose, .arg = if (d) |o| o.serial else 0 });
         if (over) p.box(r, 3, t.hover);
-        _ = p.writeFit(.text, 13, TEXT + 3, y + CHOICE / 2, r.w - 40, if (d) |o| o.name else "Same as the rest", if (chosen or over) t.on else t.muted);
-        if (chosen) p.icon(.check, 14, w - 17, y + CHOICE / 2, t.primary);
+        _ = p.writeFit(.text, 13, TEXT, y + CHOICE / 2, r.w - 44, if (d) |o| o.name else "Same as the rest", if (chosen or over) t.on else t.muted);
+        if (chosen) p.icon(.check, 16, p.iconTo(.check, 16, w - PAD - 12), y + CHOICE / 2, t.primary);
         y += CHOICE;
     }
 }

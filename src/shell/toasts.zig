@@ -18,7 +18,7 @@ const bar = @import("bar.zig");
 
 const gpa = std.heap.c_allocator;
 
-const WIDTH: f32 = 396;
+const WIDTH: f32 = 392;
 const GAP: f32 = 8;
 const DROP: f32 = 6;
 /// Around the cards, for the bounce.

@@ -15,14 +15,15 @@ const panels = @import("../panels.zig");
 
 pub const page: @import("quick.zig").Page = .{ .opened = opened, .refresh = refresh, .height = height, .paint = paint, .key = key, .step = step, .left = left };
 
-const ASK: f32 = 46;
+const PAD = rows.PAD;
+const ASK: f32 = 48;
 /// The path to the internet, and the sentence under it.
 const PATH: f32 = 42;
 const VERDICT: f32 = 30;
 /// The button that shares, and the code with the network's name under it.
-const SHARE: f32 = 42;
+const SHARE: f32 = 48;
 const SQUARE: f32 = 152;
-const CODE: f32 = SQUARE + 30;
+const CODE: f32 = SQUARE + 32;
 /// The shortest and longest a WPA password can be.
 const SHORTEST = 8;
 const LONGEST = 63;
@@ -127,7 +128,7 @@ fn paint(p: Pen, w: f32) void {
     };
     y = rows.heading(p, y, "Networks");
     if (network.state.networks.len == 0) {
-        _ = p.write(.text, 13.5, 10, y + rows.ROW / 2, if (network.state.on) "No networks in range" else "Wi-Fi is off", theme.now().muted);
+        _ = p.write(.text, 13.5, PAD, y + rows.ROW / 2, if (network.state.on) "No networks in range" else "Wi-Fi is off", theme.now().muted);
     }
 
     for (network.state.networks, 0..) |n, i| {
@@ -181,7 +182,7 @@ fn paintPath(p: Pen, w: f32, r: check.Report) void {
 /// The button, and under it the code while that is open.
 fn paintShare(p: Pen, w: f32) void {
     const t = theme.now();
-    const button: surface.Rect = .{ .x = 10, .y = 6, .w = w - 20, .h = 32 };
+    const button: surface.Rect = .{ .x = PAD, .y = 8, .w = w - 2 * PAD, .h = 32 };
     const over = p.hit(button, .{ .click = share });
     p.box(button, 5, if (over) t.hover else t.surface);
     const words = if (open.target == 1) "Hide the code" else if (network.share_failed) "Could not make the code" else "Share with a QR code";
@@ -216,9 +217,7 @@ fn paintCode(p: Pen, w: f32) void {
     }
 
     const under = box.y + box.h + 14;
-    if (p.width(.medium, 13, code.name()) <= w - 20) {
-        p.writeMid(.medium, 13, w / 2, under, code.name(), t.on);
-    } else _ = p.writeFit(.medium, 13, 10, under, w - 20, code.name(), t.on);
+    p.writeMidFit(.medium, 13, w / 2, under, w - 2 * PAD, code.name(), t.on);
 }
 
 fn share(_: usize) void {
@@ -233,18 +232,18 @@ fn share(_: usize) void {
 
 fn paintAsk(p: Pen, w: f32) void {
     const t = theme.now();
-    const field: surface.Rect = .{ .x = 10, .y = 6, .w = w - 20 - 62, .h = 34 };
+    const field: surface.Rect = .{ .x = PAD, .y = 4, .w = w - 2 * PAD - 64, .h = 36 };
     p.box(field, 5, t.surface);
     const cy = field.y + field.h / 2;
 
-    if (typed == 0) _ = p.write(.text, 13.5, 22, cy, "Password", t.muted);
+    if (typed == 0) _ = p.write(.text, 13.5, field.x + 12, cy, "Password", t.muted);
     // As many dots as fit; the last ones matter.
     const letters = std.unicode.utf8CountCodepoints(password[0..typed]) catch typed;
     const dots = @min(letters, @as(usize, @intFromFloat((field.w - 28) / 9)));
-    for (0..dots) |i| p.box(.{ .x = 22 + @as(f32, @floatFromInt(i)) * 9, .y = cy - 3, .w = 6, .h = 6 }, 3, t.on);
-    p.box(.{ .x = 21 + @as(f32, @floatFromInt(dots)) * 9, .y = cy - 8, .w = 1.5, .h = 16 }, 0, t.primary);
+    for (0..dots) |i| p.box(.{ .x = field.x + 12 + @as(f32, @floatFromInt(i)) * 9, .y = cy - 3, .w = 6, .h = 6 }, 3, t.on);
+    p.box(.{ .x = field.x + 11 + @as(f32, @floatFromInt(dots)) * 9, .y = cy - 8, .w = 1.5, .h = 16 }, 0, t.primary);
 
-    const join: surface.Rect = .{ .x = w - 10 - 56, .y = 6, .w = 56, .h = 34 };
+    const join: surface.Rect = .{ .x = w - PAD - 56, .y = 4, .w = 56, .h = 36 };
     const can = typed >= SHORTEST;
     const over = can and p.hit(join, .{ .click = joinAsked });
     p.box(join, 5, if (!can) t.hover else if (over) t.primary.mix(t.on, 0.15) else t.primary);
