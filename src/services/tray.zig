@@ -38,6 +38,8 @@ pub const Item = struct {
 
     id: []u8 = "",
     title: []u8 = "",
+    /// What the app wants shown when it's pointed at.
+    tip: []u8 = "",
     menu: ?[:0]u8 = null,
     /// Left click opens the menu too.
     only_menu: bool = false,
@@ -46,9 +48,10 @@ pub const Item = struct {
     named: ?*pics.Pic = null,
     sent: ?*pics.Pic = null,
 
-    /// What to call it: some apps leave their title empty.
+    /// What to call it. The id is only for programs, but some apps fill in nothing else.
     pub fn name(i: *const Item) []const u8 {
-        return if (i.title.len > 0) i.title else i.id;
+        const best = if (i.tip.len > 0) i.tip else if (i.title.len > 0) i.title else i.id;
+        return std.mem.sliceTo(best, '\n');
     }
 
     pub fn icon(i: *const Item) ?Picture {
@@ -72,6 +75,7 @@ pub const Item = struct {
     fn forget(i: *Item) void {
         gpa.free(i.id);
         gpa.free(i.title);
+        gpa.free(i.tip);
         if (i.menu) |m| gpa.free(m);
         pics.drop(i.named);
         pics.drop(i.sent);
@@ -237,6 +241,7 @@ fn readProperty(told: *Told, m: *bus.Message, key: []const u8) bool {
         i.sent = readPixels(m) orelse return false;
         return true;
     }
+    if (std.mem.eql(u8, key, "ToolTip")) return readTip(i, m);
     if (std.mem.eql(u8, key, "ItemIsMenu")) {
         i.only_menu = bus.variant(m, bool) orelse return false;
         return true;
@@ -255,6 +260,20 @@ fn readProperty(told: *Told, m: *bus.Message, key: []const u8) bool {
         return true;
     };
     return false;
+}
+
+/// The title in an icon name, pictures, a title and a text.
+fn readTip(i: *Item, m: *bus.Message) bool {
+    if (bus.sd_bus_message_enter_container(m, 'v', "(sa(iiay)ss)") <= 0) return false;
+    _ = bus.sd_bus_message_enter_container(m, 'r', "sa(iiay)ss");
+    _ = bus.sd_bus_message_skip(m, "sa(iiay)");
+    var title: [*:0]const u8 = "";
+    _ = bus.sd_bus_message_read(m, "s", &title);
+    i.tip = gpa.dupe(u8, std.mem.trim(u8, std.mem.span(title), " \n")) catch "";
+    _ = bus.sd_bus_message_skip(m, "s");
+    _ = bus.sd_bus_message_exit_container(m);
+    _ = bus.sd_bus_message_exit_container(m);
+    return true;
 }
 
 const Pixels = struct { w: usize, h: usize, argb: []const u8 };
@@ -579,4 +598,14 @@ test "the picture nearest above our size wins" {
         best = w;
     };
     try std.testing.expectEqual(@as(usize, 48), best);
+}
+
+test "an app is called what it wants shown, else its title, else its id" {
+    var words = [_]u8{ 'T', 'i', 'p', '\n', 'x', 'I', 'd' };
+    var i: Item = .{ .owner = undefined, .path = undefined, .id = words[5..] };
+    try std.testing.expectEqualStrings("Id", i.name());
+    i.title = words[4..5];
+    try std.testing.expectEqualStrings("x", i.name());
+    i.tip = words[0..5];
+    try std.testing.expectEqualStrings("Tip", i.name());
 }

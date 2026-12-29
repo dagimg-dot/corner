@@ -84,7 +84,7 @@ fn panelOf(kind: Kind) *const Panel {
 pub const PADDING: f32 = 12;
 const RADIUS: f32 = 8;
 /// Between the bar and the panel.
-const DROP: f32 = 6;
+pub const DROP: f32 = 6;
 /// Room around it, should a glide run a little past its end.
 const AROUND: f32 = 8;
 /// It comes down this far while it fades in.

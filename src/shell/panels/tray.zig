@@ -45,6 +45,15 @@ pub const panel: panels.Panel = .{
 
 /// How visible what's in the box is: starts again when that changes.
 var fresh: Spring = .amount;
+/// The name under the icon that's pointed at. It glides from one to the next.
+var label: struct {
+    of: ?*tray.Item = null,
+    shown: Spring = .amount,
+    middle: Spring = glide,
+    wide: Spring = glide,
+
+    const glide: Spring = .{ .x = 0, .target = 0, .pull = 420, .brake = 41 };
+} = .{};
 var scrolling: controls.Scroll = .{};
 
 fn opened(kind: panels.Kind) void {
@@ -118,7 +127,11 @@ fn gutter() f32 {
 }
 
 fn step(dt: f32) bool {
-    return fresh.step(dt);
+    var moving = false;
+    for ([_]*Spring{ &fresh, &label.shown, &label.middle, &label.wide }) |v| if (v.step(dt)) {
+        moving = true;
+    };
+    return moving;
 }
 
 fn scroll(amount: f32) void {
@@ -136,13 +149,55 @@ fn paint(p: Pen) void {
 }
 
 fn paintIcons(p: Pen) void {
+    label.shown.target = 0;
     var x: f32 = 0;
     for (tray.items.items) |i| if (inRow(i)) {
         const r: Rect = .{ .x = x, .y = 0, .w = CELL, .h = CELL };
-        if (p.hit(r, .{ .click = openApp, .right = openItsMenu, .arg = @intFromPtr(i) })) p.box(r, 5, theme.now().hover);
+        if (p.hit(r, .{ .click = openApp, .right = openItsMenu, .arg = @intFromPtr(i) })) {
+            p.box(r, 5, theme.now().hover);
+            pointAt(p, i, x + CELL / 2);
+        }
         paintIcon(p, i, ICON, x + CELL / 2, CELL / 2);
         x += CELL;
     };
+    paintLabel(p);
+}
+
+fn pointAt(p: Pen, i: *tray.Item, middle: f32) void {
+    const w = @min(p.width(.text, TEXT, i.name()) + 2 * EDGE, MENU_MAX);
+    label.of = i;
+    label.middle.target = middle;
+    label.wide.target = w;
+    label.shown.target = 1;
+
+    // The first one appears in its place.
+    if (label.shown.x > 0) return;
+    label.middle.jump(middle);
+    label.wide.jump(w);
+}
+
+/// Below the box, where the surface has room for a menu.
+fn paintLabel(q: Pen) void {
+    if (label.shown.x == 0) return;
+    const i = stillThere(@intFromPtr(label.of)) orelse return;
+
+    var p = q;
+    const before = p.cv.clip;
+    const fade = p.cv.fade;
+    defer {
+        p.cv.clip = before;
+        p.cv.fade = fade;
+    }
+    p.cv.clip = .{ 0, 0, @floatFromInt(p.cv.w), @floatFromInt(p.cv.h) };
+    p.cv.fade *= label.shown.x;
+
+    const w = label.wide.x;
+    const room = @as(f32, @floatFromInt(p.on.w)) - w;
+    p = p.at(std.math.clamp(p.x + label.middle.x - w / 2, 0, @max(room, 0)) - p.x, CELL + PAD + panels.DROP);
+    p.box(.{ .x = 0, .y = 0, .w = w, .h = CELL }, 5, theme.now().surface);
+    // While the box grows it uncovers the name.
+    _ = p.clip(.{ .x = 0, .y = 0, .w = w - EDGE + 1, .h = CELL });
+    _ = p.writeFit(.text, TEXT, EDGE, CELL / 2, label.wide.target - 2 * EDGE + 1, i.name(), theme.now().on);
 }
 
 /// An app's icon, or its first letter when it has none we can read. Apps leave
@@ -241,6 +296,7 @@ fn goBack(_: usize) void {
 /// Something else is about to be in the box.
 fn renew() void {
     fresh = .amount;
+    label = .{};
     scrolling = .{};
 }
 
