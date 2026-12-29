@@ -1,10 +1,11 @@
 //! `corner open calendar` asks the running shell to open a panel, so a
 //! keyboard shortcut can do what a click on the bar does. `corner wallpaper`
-//! goes the same way.
+//! and `corner music` go the same way.
 const std = @import("std");
 const c = @import("platform").c;
 const globals = @import("platform").globals;
 const dbus = @import("platform").dbus;
+const mpris = @import("services").mpris;
 const niri = @import("services").niri;
 const panels = @import("panels.zig");
 const wallpaper = @import("wallpaper.zig");
@@ -13,6 +14,9 @@ const NAME = "org.jd.Corner";
 const PATH = "/org/jd/Corner";
 /// ENODEV. The bus carries it back to whoever asked.
 const NO_SCREEN = 19;
+
+/// What `corner music` can do to the player the bar shows.
+const Music = enum { @"play-pause", next, previous, stop };
 
 /// Needs `dbus.start`.
 pub fn start() void {
@@ -28,6 +32,19 @@ fn handle(m: *dbus.Message, _: ?*anyopaque, _: ?*dbus.Error) callconv(.c) c_int 
         const r = dbus.sd_bus_message_read(m, "ss", &file, &on);
         if (r < 0) return r;
         if (!wallpaper.set(std.mem.span(file), if (on[0] == 0) null else std.mem.span(on))) return -NO_SCREEN;
+        return dbus.sd_bus_reply_method_return(m, null);
+    }
+    if (dbus.sd_bus_message_is_method_call(m, NAME, "Music") > 0) {
+        var what: [*:0]const u8 = "";
+        const r = dbus.sd_bus_message_read(m, "s", &what);
+        if (r < 0) return r;
+
+        if (std.meta.stringToEnum(Music, std.mem.span(what))) |music| switch (music) {
+            .@"play-pause" => mpris.playPause(0),
+            .next => mpris.next(0),
+            .previous => mpris.previous(0),
+            .stop => mpris.stop(0),
+        };
         return dbus.sd_bus_reply_method_return(m, null);
     }
     if (dbus.sd_bus_message_is_method_call(m, NAME, "Open") <= 0) return 0;
@@ -50,6 +67,17 @@ pub fn askToOpen(name: [:0]const u8) !void {
         return error.UnknownPanel;
     }
     try ask("Open", "s", .{name.ptr});
+}
+
+/// What `corner music WHAT` does.
+pub fn askForMusic(what: [:0]const u8) !void {
+    if (std.meta.stringToEnum(Music, what) == null) {
+        std.debug.print("Music can't \"{s}\". It can:", .{what});
+        for (std.meta.fieldNames(Music)) |n| std.debug.print(" {s}", .{n});
+        std.debug.print("\n", .{});
+        return error.UnknownWord;
+    }
+    try ask("Music", "s", .{what.ptr});
 }
 
 /// What `corner wallpaper FILE OUTPUT` does. An empty output means all.

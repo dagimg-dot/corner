@@ -235,6 +235,9 @@ pub fn playPause(_: usize) void {
 pub fn next(_: usize) void {
     command("Next");
 }
+pub fn stop(_: usize) void {
+    command("Stop");
+}
 
 fn command(method: [*:0]const u8) void {
     const p = current() orelse return;

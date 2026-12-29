@@ -56,6 +56,7 @@ systemctl --user enable --now corner
 | Command | Does |
 |---|---|
 | `corner open PANEL` | opens or closes `calendar`, `music`, `quick`, `wifi`, `bluetooth`, `sound`, `battery`, `notes`, `system`, `tray` or `pinned` |
+| `corner music WHAT` | `play-pause`, `next`, `previous` or `stop`, for the player in the bar |
 | `corner wallpaper FILE [OUTPUT]` | changes the wallpaper |
 | `corner lock` | locks |
 | `corner sleep` | locks, then suspends |
