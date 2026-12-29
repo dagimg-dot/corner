@@ -25,6 +25,8 @@ const DROP: f32 = 6;
 const AROUND: f32 = 26;
 
 const ON_SCREEN = 4;
+/// More than this of one app lie in a stack, which takes one of those places.
+const STACK = 3;
 const SHOW_MS = 6000;
 /// When there are buttons to choose from.
 const READ_MS = 10000;
@@ -42,11 +44,19 @@ const Card = struct {
     m: *Message,
     y: Spring = bouncy,
     shift: Spring = bouncy,
+    h: Spring = .{ .x = 0, .target = 0, .pull = 289, .brake = 34, .near = 0.3 },
+    /// How far back in its stack.
+    depth: Spring = .amount,
+    stacked: bool = false,
+    /// The messages in its stack, when it's the one in front.
+    total: u32 = 0,
+    /// How much of its x shows.
+    x: Spring = cards.appear,
     age: f32 = 0,
     /// Seconds since it started to go.
     leaving: ?f32 = null,
     left: i64,
-    total: i64,
+    life: i64,
 };
 
 /// Top first.
@@ -108,6 +118,7 @@ fn arrived(m: *Message, before: ?*Message) void {
 
 /// A picture was read. For `pics.changed`.
 pub fn picturesChanged() void {
+    cards.reflow(); // the font may be another one
     var i: usize = 0;
     while (i < waiting.items.len) {
         const m = waiting.items[i];
@@ -143,15 +154,19 @@ fn show(m: *Message, before: ?*Message, o: *globals.Output) !void {
     messages.hold(m);
 
     // The next message of the same person takes the place of the card before it.
-    if (before) |b| for (shown.items) |*c| if (c.m == b and c.leaving == null) {
+    if (before) |b| for (shown.items, 0..) |*c, at| if (c.m == b and c.leaving == null) {
         messages.drop(b);
         c.m = m;
         c.left = time;
-        c.total = time;
+        c.life = time;
+        // Behind others it would not be seen.
+        const front = if (c.stacked) 0 else at;
+        if (c.stacked) shown.insertAssumeCapacity(0, shown.orderedRemove(at));
+        stayTogether(&shown.items[front]);
         return place();
     };
 
-    var card: Card = .{ .m = m, .left = time, .total = time };
+    var card: Card = .{ .m = m, .left = time, .life = time };
     card.shift.x = COME;
     shown.insert(gpa, 0, card) catch |err| {
         messages.drop(m);
@@ -159,12 +174,41 @@ fn show(m: *Message, before: ?*Message, o: *globals.Output) !void {
     };
 
     var n: usize = 0;
-    for (shown.items) |*c| {
+    for (shown.items, 0..) |*c, i| {
         if (c.leaving != null) continue;
+        // A stack is one, however much is in it.
+        if (stacks(c) and inStack(c, shown.items[0..i])) continue;
         n += 1;
         if (n > ON_SCREEN) c.leaving = 0;
     }
+    stayTogether(&shown.items[0]);
     place();
+}
+
+/// A stack goes all at once, when its newest does: else its count would run down
+/// before anyone had seen them.
+fn stayTogether(newest: *const Card) void {
+    if (!stacks(newest)) return;
+    for (shown.items) |*o| if (o.leaving == null and cards.together(newest.m, o.m)) {
+        o.left = newest.left;
+        o.life = newest.life;
+    };
+}
+
+/// Whether one of these is on screen and goes with `c`.
+fn inStack(c: *const Card, among: []const Card) bool {
+    for (among) |*o| if (o.leaving == null and cards.together(c.m, o.m)) return true;
+    return false;
+}
+
+/// Whether it lies in a stack. One that did stays in it while others leave.
+fn stacks(c: *const Card) bool {
+    var n: usize = 0;
+    for (shown.items) |*o| if (o.leaving == null and cards.together(c.m, o.m)) {
+        if (o.stacked) return true;
+        n += 1;
+    };
+    return n > STACK;
 }
 
 /// How long a message stays, in ms.
@@ -182,15 +226,19 @@ fn removed(m: *Message) void {
     for (shown.items) |*c| if (c.m == m and c.leaving == null) {
         c.leaving = 0;
     };
-    draw();
+    place();
 }
 
-/// Only takes it off the screen: it stays in the list.
+/// Only takes it off the screen: it stays in the list. The card in front of a
+/// stack takes all of it along.
 fn hide(id: usize) void {
-    for (shown.items) |*c| if (c.m.id == id and c.leaving == null) {
-        c.leaving = 0;
-    };
-    draw();
+    const front = for (shown.items) |*c| {
+        if (c.m.id == id and c.leaving == null) break c.*;
+    } else return;
+    for (shown.items) |*c| {
+        if (c.leaving == null and (c.m.id == id or (front.total > 0 and cards.together(front.m, c.m)))) c.leaving = 0;
+    }
+    place();
 }
 
 /// The list is open: everything is in there.
@@ -205,6 +253,9 @@ pub fn hideAll() void {
 fn openIt(id: usize) void {
     if (messages.byId(id)) |m| messages.open(m);
 }
+
+/// For the edge of a card behind.
+fn behind(_: usize) void {}
 
 // ---- time ----
 
@@ -226,7 +277,7 @@ fn counting() bool {
     // Someone reading a card needs all of them to stay.
     if (!is_open or on.pointer != null) return false;
     return for (shown.items) |*c| {
-        if (c.leaving == null and c.total != FOREVER) break true;
+        if (c.leaving == null and c.life != FOREVER) break true;
     } else false;
 }
 
@@ -242,7 +293,7 @@ fn tick(ms: i64) i64 {
 
     var changed = false;
     for (shown.items) |*c| {
-        if (c.leaving != null or c.total == FOREVER) continue;
+        if (c.leaving != null or c.life == FOREVER) continue;
         c.left -= passed;
         if (c.left <= 0) {
             c.leaving = 0;
@@ -252,7 +303,7 @@ fn tick(ms: i64) i64 {
 
     if (changed or ms - last_strip >= STRIP_MS) {
         last_strip = ms;
-        on.draw();
+        if (changed) place() else on.draw();
     }
     return @max(last_strip + STRIP_MS - ms, 1);
 }
@@ -261,12 +312,41 @@ fn tick(ms: i64) i64 {
 
 /// Tells every card where it belongs, and makes room for them.
 fn place() void {
+    if (!is_open) return;
+
     var y: f32 = 0;
-    for (shown.items) |*c| {
-        c.y.target = y;
-        if (c.age == 0) c.y.jump(y);
-        y += heightOf(c) + GAP;
+    for (shown.items, 0..) |*c, i| {
+        // One that leaves a stack stays where it is while the others close up.
+        if (c.leaving != null and c.stacked) continue;
+        if (c.leaving != null or !stacks(c)) {
+            c.y.target = y;
+            c.h.target = heightOf(c);
+            c.depth.target = 0;
+            c.total = 0;
+            y += c.h.target + GAP;
+            continue;
+        }
+        if (inStack(c, shown.items[0..i])) continue; // placed with the one in front
+
+        const front = heightOf(c);
+        var at: usize = 0;
+        var total: u32 = 0;
+        for (shown.items[i..]) |*o| if (o.leaving == null and cards.together(c.m, o.m)) {
+            o.stacked = true;
+            o.y.target = y + cards.peek(at);
+            o.h.target = front;
+            o.depth.target = @floatFromInt(@min(at, 3));
+            o.total = 0;
+            total +|= o.m.count;
+            at += 1;
+        };
+        c.total = if (at > 1) total else 0;
+        y += front + cards.peek(at - 1) + GAP;
     }
+
+    for (shown.items) |*c| if (c.age == 0) {
+        for ([_]*Spring{ &c.y, &c.h, &c.depth }) |v| v.jump(v.target);
+    };
 
     fitHeight();
     on.draw();
@@ -275,7 +355,7 @@ fn place() void {
 /// As tall as the cards need, where they are now and where they're going.
 fn fitHeight() void {
     var bottom: f32 = 0;
-    for (shown.items) |*c| bottom = @max(bottom, @max(c.y.x, c.y.target) + heightOf(c));
+    for (shown.items) |*c| bottom = @max(bottom, @max(c.y.x, c.y.target) + @max(c.h.x, c.h.target));
 
     const want: u32 = @intFromFloat(@ceil(DROP + bottom + AROUND));
     if (want == height) return;
@@ -284,7 +364,7 @@ fn fitHeight() void {
 }
 
 fn heightOf(c: *const Card) f32 {
-    return cards.height(c.m, WIDTH, on.scale(), c.total != FOREVER);
+    return cards.height(c.m, WIDTH, on.scale(), c.life != FOREVER);
 }
 
 fn step(_: *Surface, dt: f32) bool {
@@ -295,8 +375,9 @@ fn step(_: *Surface, dt: f32) bool {
         i -= 1;
         const c = &shown.items[i];
         c.age += dt;
-        if (c.y.step(dt)) moving = true;
-        if (c.shift.step(dt)) moving = true;
+        for ([_]*Spring{ &c.y, &c.shift, &c.h, &c.depth, &c.x }) |v| {
+            if (v.step(dt)) moving = true;
+        }
         if (c.leaving) |*t| {
             t.* += dt;
             moving = true;
@@ -313,26 +394,49 @@ fn step(_: *Surface, dt: f32) bool {
 
 fn paint(s: *Surface, p: Pen) void {
     var bottom: f32 = 1;
-    for (shown.items) |*c| {
-        const h = heightOf(c);
-        var x = AROUND + c.shift.x;
-        p.cv.fade = @min(c.age / 0.12, 1);
-        if (c.leaving) |t| {
-            const k = @min(t / LEAVE, 1);
-            x = AROUND + k * k * 140;
-            p.cv.fade = 1 - k;
-        }
+    // Those behind others first, then the oldest: a card lies on all of these.
+    for ([_]bool{ true, false }) |back| {
+        var i = shown.items.len;
+        while (i > 0) {
+            i -= 1;
+            const c = &shown.items[i];
+            if (c.depth.x >= 3 or (c.depth.target > 0) != back) continue;
 
-        const y = DROP + c.y.x;
-        p.shadow(.{ .x = x, .y = y, .w = WIDTH, .h = h }, 8, 18, 0.45);
-        cards.draw(p.at(x, y), c.m, h, .{
-            .w = WIDTH,
-            .time = "now",
-            .left = if (c.total == FOREVER) null else @as(f32, @floatFromInt(@max(c.left, 0))) / @as(f32, @floatFromInt(c.total)),
-            .open = openIt,
-            .close = hide,
-        });
-        bottom = @max(bottom, y + h);
+            var x = AROUND + c.shift.x;
+            p.cv.fade = @min(c.age / 0.12, 1);
+            if (c.leaving) |t| {
+                const k = @min(t / LEAVE, 1);
+                // One behind only fades: sliding would pull it out of the stack.
+                if (c.depth.target == 0) x = AROUND + k * k * 140;
+                p.cv.fade = 1 - k;
+            }
+
+            const y = p.snap(DROP + c.y.x);
+            const h = p.snap(DROP + c.y.x + c.h.x) - y;
+            var shape = cards.shape(WIDTH, h, c.depth.x);
+            shape.x += x;
+            shape.y = y;
+            const fade = p.cv.fade;
+            p.cv.fade = fade * @min(3 - c.depth.x, 1);
+            p.shadow(shape, 8, 18, 0.45);
+            p.cv.fade = fade;
+
+            const at = p.at(x, y);
+            c.x.target = if (c.leaving == null and c.depth.target == 0 and cards.pointed(at, WIDTH, h)) 1 else 0;
+            var buf: [24]u8 = undefined;
+            cards.draw(at, c.m, h, .{
+                .w = WIDTH,
+                .time = cards.when(c.m.at, libc.time(null), &buf),
+                .x = c.x.x,
+                .left = if (c.life == FOREVER) null else @as(f32, @floatFromInt(@max(c.left, 0))) / @as(f32, @floatFromInt(c.life)),
+                .depth = c.depth.x,
+                .total = c.total,
+                .closed = 1,
+                .open = if (c.depth.target == 0) openIt else behind,
+                .close = hide,
+            });
+            bottom = @max(bottom, y + h);
+        }
     }
     p.cv.fade = 1;
     s.setInput(.{ .x = AROUND, .y = DROP, .w = WIDTH, .h = @max(bottom - DROP, 1) });
@@ -344,4 +448,15 @@ test "a card's time stands still before it shows and while it's read" {
     try std.testing.expectEqual(60, w.lap(9060, false)); // the pointer came
     try std.testing.expectEqual(0, w.lap(19000, true)); // and left
     try std.testing.expectEqual(50, w.lap(19050, true));
+}
+
+test "a stack of pop-ups goes when its newest does" {
+    var m: [5]Message = undefined;
+    for (&m, 0..) |*each, i| each.* = .{ .arena = undefined, .id = @intCast(i), .app = if (i < 4) "Chat" else "Mail" };
+    defer shown.clearAndFree(gpa);
+    for (&m, 0..) |*each, i| try shown.append(gpa, .{ .m = each, .left = @intCast(6000 - 1000 * i), .life = 6000 });
+
+    stayTogether(&shown.items[0]);
+    try std.testing.expectEqual(6000, shown.items[3].left);
+    try std.testing.expectEqual(2000, shown.items[4].left); // another app's
 }

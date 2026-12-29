@@ -22,7 +22,7 @@ The details:
 - **Bluetooth**: for Nothing and CMF earbuds also the battery of each bud and the case, noise control and low delay (`services/earbuds.zig`), connected only while the page shows.
 - **Sound**: volume, mute and output of each app, and which app uses the microphone.
 
-Messages pop up at the top right in the colour of their app, one card per person. The shell follows the system's light or dark setting.
+Messages pop up at the top right in the colour of their app, one card per person; more than three from one app lie in a stack. In the list behind the bell each app has a stack that a click opens. The list is still there after the shell restarts and gone after logout; it's never written to a disk. The shell follows the system's light or dark setting.
 
 The arrow opens the background apps and their menus. The shell also draws the wallpaper on each screen, a popup when the volume or brightness changes, and the power menu. `wlsunset` does the night light.
 

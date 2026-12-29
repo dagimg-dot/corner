@@ -12,6 +12,8 @@ const pics = @import("draw").pics;
 const messages = @import("services").messages;
 const Message = messages.Message;
 const mpris = @import("services").mpris;
+const clock = @import("services").clock;
+const Spring = @import("draw").spring.Spring;
 const controls = @import("controls.zig");
 
 const gpa = std.heap.c_allocator;
@@ -24,6 +26,13 @@ const PICTURE: f32 = 56;
 const BUTTON: f32 = 32;
 const STRIP: f32 = 3;
 
+/// In a stack, each card further back is this much narrower on each side.
+const INSET: f32 = 10;
+/// And shows this much of itself below the one before it.
+const PEEK: f32 = 7;
+
+/// The app, the count and the time: one size, so that they stand on one line.
+const LABEL: f32 = 12.5;
 const TITLE: f32 = 15;
 const TITLE_LINE: f32 = 19;
 const BODY: f32 = 13.5;
@@ -36,12 +45,16 @@ const Look = struct {
     m: *Message,
     icon: ?*pics.Pic,
     picture: ?*pics.Pic,
+    words: Words = undefined,
+    /// The width, scale and picture `words` were broken into lines for, kept
+    /// because a list that moves asks for them every frame.
+    broken: [3]f32 = @splat(0),
 };
 
 var looks: std.ArrayList(Look) = .empty;
 
 /// `scale` is the buffer pixels in a point.
-fn look(m: *Message, scale: f32) *const Look {
+fn look(m: *Message, scale: f32) *Look {
     for (looks.items) |*l| if (l.m == m) return l;
 
     const icon: usize = @intFromFloat(@round(ICON * scale));
@@ -72,6 +85,11 @@ pub fn forget(m: *Message) void {
     };
 }
 
+/// Breaks the lines anew: another font, or other icons.
+pub fn reflow() void {
+    for (looks.items) |*l| l.broken = @splat(0);
+}
+
 /// Whether its icon is there, or known to be missing: until then its colour
 /// isn't known either.
 pub fn ready(m: *Message, scale: f32) bool {
@@ -79,15 +97,41 @@ pub fn ready(m: *Message, scale: f32) bool {
     return icon.state != .loading;
 }
 
+// ---- stacks ----
+
+/// Whether two messages lie in one stack. Critical ones are never covered.
+pub fn together(a: *const Message, b: *const Message) bool {
+    return !a.critical and !b.critical and std.mem.eql(u8, a.app, b.app);
+}
+
+/// How far below the front of its stack the card `at` places back starts. No
+/// more than two show.
+pub fn peek(at: usize) f32 {
+    return PEEK * @as(f32, @floatFromInt(@min(at, 2)));
+}
+
 // ---- drawing ----
+
+/// How the x of a card comes and goes with the pointer: quickly.
+pub const appear: Spring = .{ .x = 0, .target = 0, .pull = 900, .brake = 60, .near = 0.01 };
 
 pub const Options = struct {
     w: f32,
     /// In the list instead of on its own.
     raised: bool = false,
+    /// How long ago it came, as `when` says it.
     time: []const u8,
+    /// How much of its x shows, from 0 to 1: it's there for the pointer.
+    x: f32,
     /// How much of the countdown is left, from 0 to 1.
     left: ?f32 = null,
+    /// How far back in a stack: 0 in front, 1 and 2 peek out below it, 3 is out
+    /// of sight.
+    depth: f32 = 0,
+    /// The messages in the whole stack, said on the card in front instead of its
+    /// own as far as the stack is `closed` (0 to 1).
+    total: u32 = 0,
+    closed: f32 = 0,
     /// Called with the message's id.
     open: *const fn (usize) void,
     close: *const fn (usize) void,
@@ -103,16 +147,19 @@ const Words = struct {
     wide: f32,
 
     fn of(m: *Message, w: f32, scale: f32) Words {
-        var o: Words = undefined;
         const l = look(m, scale);
         const has_picture = if (l.picture) |p| p.state != .missing else false;
+        const asked: [3]f32 = .{ w, scale, @floatFromInt(@intFromBool(has_picture)) };
+        if (std.mem.eql(f32, &l.broken, &asked)) return l.words;
+
+        const o = &l.words;
         o.wide = w - 2 * PADDING - if (has_picture) PICTURE + 12 else 0;
         o.title = text.fonts.wrap(.semibold, TITLE * scale, m.title, o.wide * scale, &o.title_buf).len;
         o.body = text.fonts.wrap(.text, BODY * scale, m.body, o.wide * scale, &o.body_buf).len;
-
         o.h = lines(o.title, TITLE_LINE) + lines(m.earlier.len, BODY_LINE + BETWEEN) + lines(o.body, BODY_LINE) + if (o.body > 0) BETWEEN else 0;
         if (has_picture) o.h = @max(o.h, PICTURE);
-        return o;
+        l.broken = asked;
+        return o.*;
     }
 
     fn lines(n: usize, each: f32) f32 {
@@ -125,19 +172,57 @@ pub fn height(m: *Message, w: f32, scale: f32, strip: bool) f32 {
         (if (m.music or m.actions.len > 0) GAP + BUTTON else 0) + (if (strip) GAP + STRIP else 0);
 }
 
+/// Where the card itself is, from the pen: narrower the further back it lies.
+pub fn shape(w: f32, h: f32, depth: f32) Rect {
+    const side = INSET * std.math.clamp(depth, 0, 2);
+    return .{ .x = side, .y = 0, .w = w - 2 * side, .h = h };
+}
+
+/// Whether the pointer is anywhere on the card at the pen, on a button or not.
+pub fn pointed(p: Pen, w: f32, h: f32) bool {
+    const at = p.on.pointer orelse return false;
+    const b = p.px(shape(w, h, 0));
+    const x = at[0] * p.s;
+    const y = at[1] * p.s;
+    return x >= @max(b.x, p.cv.clip[0]) and x < @min(b.x + b.w, p.cv.clip[2]) and y >= @max(b.y, p.cv.clip[1]) and y < @min(b.y + b.h, p.cv.clip[3]);
+}
+
+/// "5m", "9:05 AM" or "Dec 28"; nothing in the first minute.
+pub fn when(at: i64, now: i64, buf: []u8) []const u8 {
+    if (now - at < 60) return "";
+    if (now - at < 3600) return std.fmt.bufPrint(buf, "{d}m", .{@divFloor(now - at, 60)}) catch "";
+    const then: clock.Clock = .at(at);
+    return if (then.day() == clock.Clock.at(now).day()) then.time(buf) else then.format("%b %-d", buf);
+}
+
 /// Draws the card from the pen on, `h` tall as `height` said.
 pub fn draw(p: Pen, m: *Message, h: f32, o: Options) void {
+    if (o.depth >= 3) return;
+    const faded = p.cv.fade;
+    defer p.cv.fade = faded;
+    p.cv.fade *= @min(3 - o.depth, 1);
+
     const l = look(m, p.s);
     const icon: ?canvas.Picture = if (l.icon) |i| i.picture() else null;
     const base: canvas.Color = if (m.critical) .hex(0xff7869) else (if (icon) |i| tint.main(i) else null) orelse theme.now().primary;
     const c = tint.on(if (o.raised) theme.now().raised else theme.now().surface, base);
-    const words: Words = .of(m, o.w, p.s);
     const id: usize = m.id;
 
-    const card: Rect = .{ .x = 0, .y = 0, .w = o.w, .h = h };
-    p.box(card, if (o.raised) 6 else 8, c.fill);
+    // Further back it's dimmer too. On a light theme a card is as light as what
+    // is behind it, so there dimmer is towards the colour of the text.
+    const card = shape(o.w, h, o.depth);
+    const back = std.math.clamp(o.depth, 0, 2);
+    p.box(card, if (o.raised) 6 else 8, if (theme.is_dark) c.fill.mix(theme.now().surface, 0.14 * back) else c.fill.mix(theme.now().on, 0.06 * back));
     _ = p.hit(card, .{ .click = o.open, .arg = id });
 
+    // Only a card in front says anything, and nothing of it hangs out of the card.
+    const said = 1 - 1.5 * o.depth;
+    if (said <= 0) return;
+    p.cv.fade *= @min(said, 1);
+    const before = p.clip(card);
+    defer p.unclip(before);
+
+    const words: Words = .of(m, o.w, p.s);
     drawHeader(p, m, icon, c, o);
 
     // The message, with the earlier ones of the same person above it.
@@ -209,17 +294,52 @@ fn drawHeader(p: Pen, m: *Message, icon: ?canvas.Picture, c: tint.Tint, o: Optio
         }, 14, PADDING + ICON / 2, cy, c.on_accent);
     }
 
+    const faded = p.cv.fade;
+    defer p.cv.fade = faded;
+
+    // At the right only the x, while the pointer is on the card.
     const right = o.w - PADDING - HEADER;
     const close: Rect = .{ .x = right, .y = PADDING, .w = HEADER, .h = HEADER };
-    if (p.hit(close, .{ .click = o.close, .arg = m.id })) p.box(close, 5, c.quiet);
-    p.icon(.x, 14, right + HEADER / 2, cy, c.text);
-    p.writeEnd(.text, 12, right - 8, cy, o.time, c.soft);
-
-    const x = p.writeFit(.semibold, 12.5, PADDING + ICON + 8, cy, 190, if (m.app.len > 0) m.app else "Message", c.accent);
-    if (m.count > 1) {
-        var buf: [24]u8 = undefined;
-        _ = p.write(.text, 12.5, x + 8, cy, std.fmt.bufPrint(&buf, "{d} messages", .{m.count}) catch "", c.soft);
+    const over = p.hit(close, .{ .click = o.close, .arg = m.id });
+    if (o.x > 0) {
+        p.cv.fade = faded * @min(o.x, 1);
+        p.box(close, 5, if (over) c.quiet.mix(c.text, 0.15) else c.quiet);
+        p.icon(.x, 14, right + HEADER / 2, cy, c.text);
+        p.cv.fade = faded;
     }
+
+    // After the name the count and then the time: "Chat  4 messages · 2m". The
+    // stack's count and the card's own fade into each other as it opens.
+    const closed = if (o.total > 1) std.math.clamp(o.closed, 0, 1) else 0;
+    var bufs: [2][24]u8 = undefined;
+    var counts: [2][]const u8 = .{ "", "" };
+    var widest: f32 = 0;
+    for (&counts, &bufs, [_]u32{ o.total, m.count }) |*words, *buf, count| {
+        if (count < 2) continue;
+        words.* = std.fmt.bufPrint(buf, "{d} messages", .{count}) catch "";
+        widest = @max(widest, p.width(.text, LABEL, words.*) + 8);
+    }
+
+    // The longest time always has its room, so a name isn't cut anew when one turns up.
+    const start = PADDING + ICON + 8;
+    const room = right - 8 - start - widest - p.width(.text, LABEL, " · 00:00 AM");
+    const x = p.writeFit(.semibold, LABEL, start, cy, room, name(m.app), c.accent) + 8;
+
+    var time_at = x;
+    for (counts, [_]f32{ closed, 1 - closed }) |words, part| {
+        if (words.len == 0 or part == 0) continue;
+        p.cv.fade = faded * part;
+        const end = p.write(.text, LABEL, x, cy, words, c.soft);
+        const next = if (o.time.len > 0) p.write(.text, LABEL, end, cy, " · ", c.faint) else end;
+        time_at += (next - x) * part;
+    }
+    p.cv.fade = faded;
+    _ = p.write(.text, LABEL, time_at, cy, o.time, c.faint);
+}
+
+/// What an app is called when it didn't say.
+pub fn name(app: []const u8) []const u8 {
+    return if (app.len > 0) app else "Message";
 }
 
 fn drawButton(p: Pen, r: Rect, main: bool, c: tint.Tint, click: *const fn (usize) void, arg: usize) void {
@@ -235,4 +355,14 @@ fn choose(arg: usize) void {
     const m = messages.byId(arg / 4) orelse return;
     // It may have been updated since this button was drawn.
     if (arg % 4 < m.actions.len) messages.act(m, m.actions[arg % 4]);
+}
+
+test "how long ago" {
+    var buf: [24]u8 = undefined;
+    const now = 1798545600; // around noon in any time zone near Europe and Africa
+    try std.testing.expectEqualStrings("", when(now - 59, now, &buf));
+    try std.testing.expectEqualStrings("1m", when(now - 60, now, &buf));
+    try std.testing.expectEqualStrings("59m", when(now - 3599, now, &buf));
+    try std.testing.expect(std.mem.indexOfScalar(u8, when(now - 3600, now, &buf), ':') != null);
+    try std.testing.expectEqualStrings("Dec 2", when(now - 2 * 86400, now, &buf)[0..5]);
 }
