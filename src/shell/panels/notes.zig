@@ -5,6 +5,7 @@ const std = @import("std");
 const c = @import("platform").c;
 const surface = @import("draw").surface;
 const Pen = surface.Pen;
+const Rect = surface.Rect;
 const Spring = @import("draw").spring.Spring;
 const text = @import("draw").text;
 const controls = @import("ui").controls;
@@ -49,9 +50,39 @@ const Card = struct {
     /// Counted from the top of the list, and from behind: the higher, the sooner drawn.
     order: usize = 0,
     placed: bool = false,
-    /// Its message left: it fades out.
+    /// Its message left: it fades out, or flies into the bin.
     gone: bool = false,
     left: bool = false,
+    /// The person threw it away.
+    thrown: bool = false,
+    flight: ?Flight = null,
+};
+
+/// On the way into the bin.
+const Flight = struct {
+    /// Where it was, in the panel.
+    from: Rect,
+    /// Seconds since it was thrown; below 0 it still waits for its turn.
+    t: f32,
+
+    const LASTS: f32 = 0.36;
+    /// Between one and the next.
+    const APART: f32 = 0.075;
+
+    /// From 0 to 1, slow at first: the bin draws it in.
+    fn share(f: Flight) f32 {
+        const at = std.math.clamp(f.t / LASTS, 0, 1);
+        return at * at;
+    }
+
+    fn rect(f: Flight) Rect {
+        const at = f.share();
+        const w = std.math.lerp(f.from.w, 14, at);
+        const h = std.math.lerp(f.from.h, 5, at);
+        const cx = std.math.lerp(f.from.x + f.from.w / 2, WIDTH - 8, at);
+        const cy = std.math.lerp(f.from.y + f.from.h / 2, BIN - 6, at);
+        return .{ .x = cx - w / 2, .y = cy - h / 2, .w = w, .h = h };
+    }
 };
 
 const Stack = struct {
@@ -70,6 +101,12 @@ var stacks: std.ArrayList(Stack) = .empty;
 var tall: Spring = move;
 /// 1 when there's nothing to show.
 var empty: Spring = .amount;
+/// How far the lid of the bin is up: while the pointer is on it or cards fly in.
+var lid: Spring = .amount;
+/// The bin gives a little when a card lands in it.
+var gulp: Spring = .{ .x = 0, .target = 0, .pull = 900, .brake = 26 };
+/// The middle of the bin, and of the title.
+const BIN: f32 = 12;
 /// Just opened: everything is where it belongs, without moving there.
 var fresh = true;
 var place: controls.Scroll = .{};
@@ -93,6 +130,8 @@ fn forget() void {
     deck.clearRetainingCapacity();
     for (stacks.items) |s| gpa.free(s.app);
     stacks.clearRetainingCapacity();
+    lid.jump(0);
+    gulp.jump(0);
     fresh = true;
 }
 
@@ -140,9 +179,15 @@ fn sync(list: []const *Message, scale: f32) void {
         deck.append(gpa, card) catch @panic("out of memory");
     }
 
+    var waits: f32 = 0;
     for (deck.items) |*card| if (card.left) {
         card.left = false;
         card.gone = true;
+        if (card.thrown) {
+            card.flight = flightOf(card, waits);
+            if (card.flight == null) card.shown.jump(0) else waits += Flight.APART;
+            continue;
+        }
         card.order = std.math.maxInt(usize); // under all the others
         card.shown.target = 0;
         card.shift.target = SIDE;
@@ -156,6 +201,19 @@ fn sync(list: []const *Message, scale: f32) void {
         fresh = false;
     }
     std.mem.sort(Card, deck.items, {}, higher);
+}
+
+/// Only what is in sight flies: the rest, and those behind others, just go.
+fn flightOf(card: *const Card, waits: f32) ?Flight {
+    const top = @max(card.y.x - place.y, 0);
+    const end = @min(card.y.x + card.h.x - place.y, @min(tall.x, panel.most - HEADER));
+    if (end <= top or card.depth.target > 0) return null;
+    return .{ .from = .{ .x = 0, .y = HEADER + top, .w = WIDTH, .h = end - top }, .t = -waits };
+}
+
+fn flying() bool {
+    for (deck.items) |card| if (card.flight != null) return true;
+    return false;
 }
 
 fn higher(_: void, a: Card, b: Card) bool {
@@ -215,8 +273,14 @@ fn layout(list: []const *Message, scale: f32) void {
         if (!open) y += front + cards.peek(n - 1) + GAP;
     }
 
-    tall.target = if (list.len == 0) EMPTY else y - GAP;
-    empty.target = if (list.len == 0) 1 else 0;
+    if (list.len > 0) {
+        tall.target = y - GAP;
+        empty.target = 0;
+    } else if (!flying() and lid.x < 0.25) {
+        // Not before the last one is in and the lid is down.
+        tall.target = EMPTY;
+        empty.target = 1;
+    }
 }
 
 fn lay(m: *const Message, y: f32, h: f32, depth: usize, total: u32, order: *usize) void {
@@ -243,6 +307,8 @@ fn height() f32 {
 fn step(dt: f32) bool {
     var moving = tall.step(dt);
     if (empty.step(dt)) moving = true;
+    if (lid.step(dt)) moving = true;
+    if (gulp.step(dt)) moving = true;
     for (stacks.items) |*s| for ([_]*Spring{ &s.y, &s.title }) |v| {
         if (v.step(dt)) moving = true;
     };
@@ -253,6 +319,14 @@ fn step(dt: f32) bool {
         const card = &deck.items[i];
         for ([_]*Spring{ &card.y, &card.h, &card.depth, &card.shift, &card.shown, &card.x }) |v| {
             if (v.step(dt)) moving = true;
+        }
+        if (card.flight) |*f| {
+            moving = true;
+            f.t += dt;
+            if (f.t >= Flight.LASTS) {
+                card.shown.jump(0);
+                gulp.v += 70;
+            }
         }
         if (card.gone and card.shown.x == 0) {
             messages.drop(card.m);
@@ -269,7 +343,8 @@ fn paint(p: Pen) void {
     sync(messages.list.items, p.s);
     _ = p.write(.semibold, 16, 0, 12, "Notifications", t.on);
 
-    // "Clear all" and "No notifications" take each other's place.
+    // The bin and "No notifications" take each other's place. The bin comes
+    // last: cards fly in behind it.
     const base = p.cv.fade;
     defer p.cv.fade = base;
     const none = std.math.clamp(empty.x, 0, 1);
@@ -278,16 +353,20 @@ fn paint(p: Pen) void {
         p.cv.fade = base * (2 * none - 1);
         p.writeMid(.text, 14, panel.w / 2, HEADER + EMPTY / 2, "No notifications", t.muted);
     }
-    if (none < 1) {
+    defer if (none < 1) {
         p.cv.fade = base * (1 - none);
-        _ = controls.wordButton(p, "Clear all", 13, panel.w, 12, t.on, clear, 0);
-    }
+        paintBin(p);
+    };
     p.cv.fade = base;
 
     const room = @min(tall.x, panel.most - HEADER);
     // The scrollbar is beside the cards, in the panel's edge.
     const q, const before = place.begin(p, .{ .x = 0, .y = HEADER, .w = panel.w + 9, .h = room }, tall.x);
-    defer p.unclip(before);
+    defer {
+        p.unclip(before);
+        p.cv.fade = base;
+        for (deck.items) |*card| if (card.flight) |f| paintFlight(p, card, f);
+    }
 
     // The lines over open stacks lie under the cards, which slide off them.
     for (stacks.items) |*s| if (s.title.x > 0) {
@@ -301,6 +380,7 @@ fn paint(p: Pen) void {
     while (i > 0) {
         i -= 1;
         const card = &deck.items[i];
+        if (card.flight != null) continue;
         // On whole pixels, so that its words don't shimmer as it moves.
         const top = q.snap(q.y + card.y.x) - q.y;
         const h = q.snap(q.y + card.y.x + card.h.x) - q.y - top;
@@ -341,6 +421,51 @@ fn under(card: *const Card, front: *const Card) ?f32 {
     if (card.gone or front.gone or !cards.together(card.m, front.m)) return null;
     const solid = front.shown.x == 1 and front.shift.x == 0 and front.depth.x <= @min(card.depth.x, 2) and front.y.x <= card.y.x;
     return if (solid) front.y.x + front.h.x - 8 else null;
+}
+
+/// A card on its way: it gets smaller, and what it says fades.
+fn paintFlight(p: Pen, card: *Card, f: Flight) void {
+    const r = f.rect();
+    p.box(r, @min(6, r.h / 2), cards.background(card.m, p.s));
+
+    const says = 1.15 - 2.4 * f.share();
+    if (says <= 0) return;
+    const base = p.cv.fade;
+    const areas = p.on.area_count;
+    const before = p.clip(r);
+    p.cv.fade = base * @min(says, 1);
+    var buf: [24]u8 = undefined;
+    // The part of the card that was in sight.
+    const top = if (f.from.y > HEADER) 0 else @min(card.y.x - place.y, 0);
+    cards.draw(p.at(p.snap(p.x + r.x) - p.x, p.snap(p.y + r.y + top) - p.y), card.m, card.h.x, .{
+        .bare = true,
+        .w = WIDTH,
+        .raised = true,
+        .time = cards.when(card.m.at, c.time(null), &buf),
+        .x = 0,
+        .open = click,
+        .close = remove,
+        .depth = 0,
+        .total = card.total,
+        .closed = if (stackOf(card.m.app)) |s| 1 - s.title.x else 0,
+    });
+    p.unclip(before);
+    p.cv.fade = base;
+    p.on.area_count = areas;
+}
+
+/// Clears the whole list.
+fn paintBin(p: Pen) void {
+    const t = theme.now();
+    const cx = p.iconTo(.trash, 18, panel.w);
+    const r: Rect = .{ .x = cx - 16, .y = BIN - 16, .w = 32, .h = 32 };
+    const over = messages.list.items.len > 0 and p.hit(r, .{ .click = clear });
+    if (over) p.box(r, 5, t.hover);
+    lid.target = if (over or flying()) 1 else 0;
+
+    const cy = BIN + gulp.x;
+    if (lid.x < 1) p.icon(.trash, 18, cx, cy, t.on.alpha(1 - lid.x));
+    if (lid.x > 0) p.icon(.trash_open, 18, cx, cy, t.on.alpha(lid.x));
 }
 
 /// The line over an open stack.
@@ -386,19 +511,12 @@ fn click(id: usize) void {
 fn remove(id: usize) void {
     const m = messages.byId(id) orelse return;
     if (closedStack(m) != null) return removeStack(id);
+    if (cardOf(m)) |card| card.thrown = true;
     messages.remove(m);
 }
 
 fn removeStack(id: usize) void {
-    const first = messages.byId(id) orelse return;
-    // It is what the others are compared to, so it has to outlive its removal.
-    messages.hold(first);
-    defer messages.drop(first);
-    var i: usize = 0;
-    while (i < messages.list.items.len) {
-        const m = messages.list.items[i];
-        if (cards.together(first, m)) messages.remove(m) else i += 1;
-    }
+    throwAway(messages.byId(id) orelse return);
 }
 
 fn showLess(id: usize) void {
@@ -409,7 +527,19 @@ fn showLess(id: usize) void {
 }
 
 fn clear(_: usize) void {
-    messages.clear();
+    throwAway(null);
+}
+
+/// All messages in one stack with this one, or every message.
+fn throwAway(like: ?*const Message) void {
+    var buf: [messages.KEEP]*Message = undefined;
+    var n: usize = 0;
+    for (messages.list.items) |m| if (like == null or cards.together(like.?, m)) {
+        if (cardOf(m)) |card| card.thrown = true;
+        buf[n] = m;
+        n += 1;
+    };
+    messages.removeAll(buf[0..n]);
 }
 
 test "one app's messages lie in a stack until it's opened, and go on from where they are" {
@@ -457,4 +587,34 @@ test "one app's messages lie in a stack until it's opened, and go on from where 
     sync(&.{ &d, &e, &b, &u }, 1);
     const new = cardOf(&d).?;
     try std.testing.expectEqual(new.y.target - h - GAP, new.y.x);
+}
+
+test "a cleared list flies into the bin, one after another, before it says it's empty" {
+    text.fonts = try .init(std.heap.c_allocator);
+    var a: Message = .{ .arena = undefined, .id = 1, .app = "Chat", .title = "Abel" };
+    var b: Message = .{ .arena = undefined, .id = 2, .app = "Mail", .title = "Invoice" };
+    var d: Message = .{ .arena = undefined, .id = 3, .app = "Chat", .title = "Sara" };
+    defer for ([_]*Message{ &a, &b, &d }) |m| cards.forget(m);
+    defer forget();
+
+    sync(&.{ &d, &b, &a }, 1);
+    const all = tall.x;
+    for (deck.items) |*card| card.thrown = true;
+    sync(&.{}, 1);
+    try std.testing.expectEqual(0, deck.items[0].flight.?.t);
+    try std.testing.expectEqual(-Flight.APART, deck.items[1].flight.?.t);
+    try std.testing.expectEqual(null, deck.items[2].flight); // the one behind
+    try std.testing.expectEqual(HEADER, deck.items[0].flight.?.rect().y);
+
+    var t: f32 = 0;
+    while (t < Flight.LASTS) : (t += 0.01) {
+        _ = step(0.01);
+        sync(&.{}, 1);
+    }
+    try std.testing.expectEqual(1, deck.items.len);
+    try std.testing.expectEqual(all, tall.target);
+
+    while (step(0.01)) sync(&.{}, 1);
+    try std.testing.expectEqual(0, deck.items.len);
+    try std.testing.expectEqual(EMPTY, tall.x);
 }

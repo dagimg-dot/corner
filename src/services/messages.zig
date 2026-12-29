@@ -20,7 +20,7 @@ const O_WRONLY_CREAT_TRUNC = 0o1 | 0o100 | 0o1000;
 const NAME = "org.freedesktop.Notifications";
 const PATH = "/org/freedesktop/Notifications";
 
-const KEEP = 50;
+pub const KEEP = 50;
 /// Seconds in which messages of one person stay together.
 const SAME_CHAT = 600;
 /// The longest side kept of a picture sent as pixels.
@@ -149,12 +149,16 @@ pub fn act(m: *Message, a: Action) void {
 }
 
 pub fn remove(m: *Message) void {
-    signalClosed(m.id, .dismissed);
-    takeOut(m);
+    removeAll(&.{m});
 }
 
-pub fn clear() void {
-    while (list.items.len > 0) remove(list.items[list.items.len - 1]);
+/// All of these at once: whoever shows the list never sees only some gone.
+pub fn removeAll(gone_ones: []const *Message) void {
+    for (gone_ones) |m| {
+        signalClosed(m.id, .dismissed);
+        leave(m);
+    }
+    touched();
 }
 
 pub fn markRead() void {
@@ -183,11 +187,15 @@ fn nextId() u32 {
 }
 
 fn takeOut(m: *Message) void {
+    leave(m);
+    touched();
+}
+
+fn leave(m: *Message) void {
     const i = std.mem.indexOfScalar(*Message, list.items, m) orelse return;
     _ = list.orderedRemove(i);
     removed(m);
     drop(m);
-    touched();
 }
 
 fn signalAction(id: u32, key: [*:0]const u8) void {
@@ -653,7 +661,7 @@ fn testMessage(id: u32, app: []const u8, title: []const u8, body: []const u8) !*
 
 test "messages of one person join, others and critical ones don't, 50 stay" {
     defer {
-        clear();
+        while (list.items.len > 0) remove(list.items[0]);
         list.clearAndFree(gpa);
     }
     for ([_][]const u8{ "one", "two", "three", "four" }, 1..) |body, i| add(try testMessage(@intCast(i), "Telegram", "Abel", body));
@@ -686,7 +694,7 @@ test "messages of one person join, others and critical ones don't, 50 stay" {
 test "the list is kept over a restart, and a broken line loses only its message" {
     std.testing.log_level = .err; // the broken lines below are warned about
     defer {
-        clear();
+        while (list.items.len > 0) remove(list.items[0]);
         list.clearAndFree(gpa);
     }
     next_id = 0;
@@ -699,7 +707,7 @@ test "the list is kept over a restart, and a broken line loses only its message"
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const bytes = try encode(arena.allocator());
-    clear();
+    while (list.items.len > 0) remove(list.items[0]);
     restore(bytes);
     try std.testing.expectEqual(1, list.items.len); // the shell's own isn't kept
     const back = list.items[0];
@@ -710,7 +718,7 @@ test "the list is kept over a restart, and a broken line loses only its message"
     restore(bytes);
     try std.testing.expectEqual(1, list.items.len); // no id twice
 
-    clear();
+    while (list.items.len > 0) remove(list.items[0]);
     restore("{\"id\":0}\n{\"id\":3,\"title\":[255]}\nnot json\n\x00\xff\n{\"id\":4,\"title\":\"ok\",\"count\":4294967295,\"at\":-9223372036854775808,\"new\":[1]}\n{\"id\":");
     try std.testing.expectEqual(1, list.items.len);
     try std.testing.expectEqualStrings("ok", list.items[0].title);

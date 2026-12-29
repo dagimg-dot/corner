@@ -24,8 +24,8 @@
     //   headphones keyboard laptop lock logout memory message microphone
     //   microphone_off moon mouse music next noise_cancelling noise_off
     //   noise_transparency pause phone photo plug play plus power previous
-    //   restart router sun terminal volume volume_low volume_none volume_off
-    //   wifi wifi_0 wifi_1 wifi_2 wifi_off x
+    //   restart router sun terminal trash trash_open volume volume_low
+    //   volume_none volume_off wifi wifi_0 wifi_1 wifi_2 wifi_off x
 
     // The bar's pieces. Move a name to move the piece, delete it to hide it.
     // bluetooth shows while Bluetooth is on, music while a song is there.

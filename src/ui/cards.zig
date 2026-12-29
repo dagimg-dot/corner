@@ -116,6 +116,8 @@ pub fn peek(at: usize) f32 {
 pub const appear: Spring = .{ .x = 0, .target = 0, .pull = 900, .brake = 60, .near = 0.01 };
 
 pub const Options = struct {
+    /// Only what it says, without the card itself.
+    bare: bool = false,
     w: f32,
     /// In the list instead of on its own.
     raised: bool = false,
@@ -204,15 +206,14 @@ pub fn draw(p: Pen, m: *Message, h: f32, o: Options) void {
 
     const l = look(m, p.s);
     const icon: ?canvas.Picture = if (l.icon) |i| i.picture() else null;
-    const base: canvas.Color = if (m.critical) .hex(0xff7869) else (if (icon) |i| tint.main(i) else null) orelse theme.now().primary;
-    const c = tint.on(if (o.raised) theme.now().raised else theme.now().surface, base);
+    const c = colors(m, icon, o.raised);
     const id: usize = m.id;
 
     // Further back it's dimmer too. On a light theme a card is as light as what
     // is behind it, so there dimmer is towards the colour of the text.
     const card = shape(o.w, h, o.depth);
     const back = std.math.clamp(o.depth, 0, 2);
-    p.box(card, if (o.raised) 6 else 8, if (theme.is_dark) c.fill.mix(theme.now().surface, 0.14 * back) else c.fill.mix(theme.now().on, 0.06 * back));
+    if (!o.bare) p.box(card, if (o.raised) 6 else 8, if (theme.is_dark) c.fill.mix(theme.now().surface, 0.14 * back) else c.fill.mix(theme.now().on, 0.06 * back));
     _ = p.hit(card, .{ .click = o.open, .arg = id });
 
     // Only a card in front says anything, and nothing of it hangs out of the card.
@@ -276,6 +277,16 @@ pub fn draw(p: Pen, m: *Message, h: f32, o: Options) void {
         p.box(.{ .x = PADDING, .y = y, .w = w, .h = STRIP }, 1.5, c.quiet);
         if (left > 0) p.box(.{ .x = PADDING, .y = y, .w = @max(w * left, STRIP), .h = STRIP }, 1.5, c.accent);
     }
+}
+
+fn colors(m: *const Message, icon: ?canvas.Picture, raised: bool) tint.Tint {
+    const base: canvas.Color = if (m.critical) .hex(0xff7869) else (if (icon) |i| tint.main(i) else null) orelse theme.now().primary;
+    return tint.on(if (raised) theme.now().raised else theme.now().surface, base);
+}
+
+/// What a card in the list is filled with.
+pub fn background(m: *Message, scale: f32) canvas.Color {
+    return colors(m, if (look(m, scale).icon) |i| i.picture() else null, true).fill;
 }
 
 fn drawHeader(p: Pen, m: *Message, icon: ?canvas.Picture, c: tint.Tint, o: Options) void {
