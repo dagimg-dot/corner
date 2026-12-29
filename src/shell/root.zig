@@ -161,11 +161,12 @@ fn useColors() void {
 fn picturesChanged() void {
     popups.picturesChanged();
     panels.draw();
-    trayChanged(); // draws the bar too
+    trayChanged(null); // draws the bar too
 }
 
-fn trayChanged() void {
-    bar.draw();
+/// Null when it could be any app. Most aren't in the bar.
+fn trayChanged(app: ?*const tray.Item) void {
+    if (app == null or app == apps.pinned()) bar.draw();
     apps.update();
 }
 

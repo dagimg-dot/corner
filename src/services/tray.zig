@@ -3,9 +3,10 @@
 //! waits in line for the name and reads that one's list.
 const std = @import("std");
 const bus = @import("platform").dbus;
+const c = @import("platform").c;
+const loop = @import("platform").loop;
 const pics = @import("draw").pics;
 const pixels = @import("draw").pixels;
-const Picture = @import("draw").canvas.Picture;
 
 const gpa = std.heap.c_allocator;
 
@@ -21,6 +22,13 @@ const QUEUE = 4;
 /// Sharp at 20 points on a screen of scale 2.
 pub const ICON_PX = 40;
 
+/// An app that changes several things tells each: asked about once, this many
+/// ms after the first.
+const GATHER = 10;
+
+/// Enough for a turning icon, so each of its pictures is loaded only once.
+const RECENT = 16;
+
 const Slot = opaque {};
 extern fn sd_bus_message_is_signal(m: *bus.Message, iface: ?[*:0]const u8, member: ?[*:0]const u8) c_int;
 extern fn sd_bus_slot_unref(slot: ?*Slot) ?*Slot;
@@ -34,7 +42,10 @@ pub const Item = struct {
     /// Bus name, and object path there. Together they are how the watcher lists it.
     owner: [:0]u8,
     path: [:0]u8,
+    /// Set while it's being asked about itself.
     request: ?*Slot = null,
+    /// When to ask again, in ms: something changed.
+    due: ?i64 = null,
 
     id: []u8 = "",
     title: []u8 = "",
@@ -43,10 +54,13 @@ pub const Item = struct {
     menu: ?[:0]u8 = null,
     /// Left click opens the menu too.
     only_menu: bool = false,
-    /// Drawn in one colour, for us to fill in.
-    symbolic: bool = false,
+    /// The picture it names, one of `recent`, and the one it sends for when that's missing.
     named: ?*pics.Pic = null,
     sent: ?*pics.Pic = null,
+    /// What it showed before, for while the named one is loading.
+    before: ?*pics.Pic = null,
+    /// The ones it named last, newest first.
+    recent: [RECENT]?*pics.Pic = @splat(null),
 
     /// What to call it. The id is only for programs, but some apps fill in nothing else.
     pub fn name(i: *const Item) []const u8 {
@@ -54,9 +68,13 @@ pub const Item = struct {
         return std.mem.sliceTo(best, '\n');
     }
 
-    pub fn icon(i: *const Item) ?Picture {
-        if (i.named) |p| if (p.picture()) |found| return found;
-        return if (i.sent) |p| p.picture() else null;
+    pub fn icon(i: *const Item) ?*pics.Pic {
+        const n = i.named orelse return i.sent;
+        return switch (n.state) {
+            .ready => n,
+            .loading => i.before orelse i.sent,
+            .missing => i.sent,
+        };
     }
 
     pub fn loading(i: *const Item) bool {
@@ -65,29 +83,45 @@ pub const Item = struct {
 
     fn free(i: *Item) void {
         _ = sd_bus_slot_unref(i.request);
-        i.forget();
+        i.freeSaid();
+        pics.drop(i.before);
+        for (i.recent) |p| pics.drop(p);
         gpa.free(i.owner);
         gpa.free(i.path);
         gpa.destroy(i);
     }
 
-    /// Drops what the app said about itself, before reading it again.
-    fn forget(i: *Item) void {
+    /// What the app said about itself.
+    fn freeSaid(i: *const Item) void {
         gpa.free(i.id);
         gpa.free(i.title);
         gpa.free(i.tip);
         if (i.menu) |m| gpa.free(m);
-        pics.drop(i.named);
         pics.drop(i.sent);
-        i.* = .{ .owner = i.owner, .path = i.path, .request = i.request };
+    }
+
+    /// Shows `p` from now on, and keeps it for when the app comes back to it.
+    fn show(i: *Item, p: *pics.Pic) void {
+        const at = std.mem.indexOfScalar(?*pics.Pic, &i.recent, p);
+        pics.drop(if (at != null) p else i.recent[RECENT - 1]); // held once
+        const last = at orelse RECENT - 1;
+        std.mem.copyBackwards(?*pics.Pic, i.recent[1 .. last + 1], i.recent[0..last]);
+        i.recent[0] = p;
+        i.named = p;
     }
 };
 
 pub var items: std.ArrayList(*Item) = .empty;
 
-/// Called when the list, an icon or the open menu changes.
-pub var changed: *const fn () void = nothing;
-fn nothing() void {}
+/// Called with the app that looks different now, or null when the list or the
+/// open menu changed.
+pub var changed: *const fn (?*const Item) void = nothing;
+fn nothing(_: ?*const Item) void {}
+
+/// Whether it's drawn in one colour, for us to fill in.
+pub fn symbolic(p: *const pics.Pic) bool {
+    return std.mem.endsWith(u8, p.key, "-symbolic");
+}
 
 pub fn start() void {
     const b = bus.session orelse return;
@@ -97,6 +131,7 @@ pub fn start() void {
     _ = bus.sd_bus_add_match(b, null, "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg2=''", onNameGone, null);
     _ = bus.sd_bus_add_match(b, null, "type='signal',interface='" ++ ITEM ++ "'", onItemSignal, null);
 
+    loop.beforeSleep(tick) catch |err| std.log.err("icons in the tray won't change: {t}", .{err});
     if (bus.sd_bus_request_name(b, WATCHER, QUEUE) < 0) std.log.err("can't queue for the tray", .{});
     askForList();
 }
@@ -154,7 +189,7 @@ fn removeAt(n: usize) void {
 
 fn clear() void {
     while (items.items.len > 0) removeAt(items.items.len - 1);
-    changed();
+    changed(null);
 }
 
 fn onWatcherSignal(m: *bus.Message, _: ?*anyopaque, _: ?*bus.Error) callconv(.c) c_int {
@@ -186,60 +221,89 @@ fn onNameGone(m: *bus.Message, _: ?*anyopaque, _: ?*bus.Error) callconv(.c) c_in
         removeAt(n);
         any = true;
     }
-    if (any) changed();
+    if (any) changed(null);
     return 0;
 }
 
 // ---- one app ----
 
+/// Asks the apps that changed. One at a time for each app, and not while its
+/// picture is loading: what's asked for last always gets shown.
+fn tick(ms: i64) i64 {
+    var wait: i64 = loop.NEVER;
+    for (items.items) |i| {
+        const due = i.due orelse continue;
+        if (i.request != null or i.loading()) continue; // the end of that wakes us
+        if (due > ms) {
+            wait = @min(wait, due - ms);
+            continue;
+        }
+        i.due = null;
+        load(i);
+    }
+    return wait;
+}
+
 fn load(i: *Item) void {
-    i.request = sd_bus_slot_unref(i.request);
     _ = bus.sd_bus_call_method_async(bus.session orelse return, @ptrCast(&i.request), i.owner, i.path, PROPS, "GetAll", onItem, i, "s", ITEM);
 }
 
 fn onItemSignal(m: *bus.Message, _: ?*anyopaque, _: ?*bus.Error) callconv(.c) c_int {
     const sender = std.mem.span(bus.sd_bus_message_get_sender(m) orelse return 0);
     // Signals come from the ":1.23" name, also for an app listed by a longer one.
-    for (items.items) |i| if (i.owner[0] != ':' or std.mem.eql(u8, i.owner, sender)) load(i);
+    for (items.items) |i| if (i.owner[0] != ':' or std.mem.eql(u8, i.owner, sender)) {
+        if (i.due == null) i.due = c.monoMs() + GATHER;
+    };
     return 0;
+}
+
+fn samePixels(a: ?*pics.Pic, b: ?*pics.Pic) bool {
+    const x = a orelse return false;
+    const y = b orelse return false;
+    return x.w == y.w and std.mem.eql(u32, x.px, y.px);
 }
 
 const Told = struct { item: *Item, icon_name: []const u8 = "", icon_dir: []const u8 = "" };
 
 fn onItem(m: *bus.Message, data: ?*anyopaque, _: ?*bus.Error) callconv(.c) c_int {
-    if (bus.sd_bus_message_is_method_error(m, null) > 0) return 1;
     const i: *Item = @ptrCast(@alignCast(data.?));
+    i.request = sd_bus_slot_unref(i.request);
+    if (bus.sd_bus_message_is_method_error(m, null) > 0) return 1;
 
-    // The old pictures go last: one that stays the same isn't decoded again.
-    const named = i.named;
-    const sent = i.sent;
-    i.named = null;
-    i.sent = null;
-    defer pics.drop(named);
-    defer pics.drop(sent);
-    i.forget();
+    var old = i.*;
+    const seen = old.icon();
+    i.* = .{ .owner = old.owner, .path = old.path, .due = old.due, .recent = old.recent, .before = pics.keep(seen) };
+    defer {
+        old.freeSaid();
+        pics.drop(old.before);
+    }
 
     var told: Told = .{ .item = i };
     _ = bus.eachEntry(m, &told, readProperty);
     if (told.icon_name.len > 0) {
         var svg: [512]u8 = undefined;
         var png: [512]u8 = undefined;
-        i.symbolic = std.mem.endsWith(u8, told.icon_name, "-symbolic");
-        i.named = pics.get(&.{
+        const p = pics.get(&.{
             if (told.icon_dir.len == 0) "" else std.fmt.bufPrint(&svg, "{s}/{s}.svg", .{ told.icon_dir, told.icon_name }) catch "",
             if (told.icon_dir.len == 0) "" else std.fmt.bufPrint(&png, "{s}/{s}.png", .{ told.icon_dir, told.icon_name }) catch "",
             told.icon_name,
         }, ICON_PX, ICON_PX, .contain);
+        if (p) |found| i.show(found);
     }
-    changed();
+    // Many send the same pixels again with every change.
+    if (samePixels(i.sent, old.sent)) std.mem.swap(?*pics.Pic, &i.sent, &old.sent);
+
+    const lost_menu = menu.of == i and i.menu == null;
+    if (lost_menu) closeMenu();
+    const same = i.icon() == seen and std.mem.eql(u8, i.id, old.id) and std.mem.eql(u8, i.name(), old.name());
+    if (!same or lost_menu) changed(i);
     return 1;
 }
 
 fn readProperty(told: *Told, m: *bus.Message, key: []const u8) bool {
     const i = told.item;
     if (std.mem.eql(u8, key, "IconPixmap")) {
-        i.sent = readPixels(m) orelse return false;
-        return true;
+        return readPixels(i, m);
     }
     if (std.mem.eql(u8, key, "ToolTip")) return readTip(i, m);
     if (std.mem.eql(u8, key, "ItemIsMenu")) {
@@ -278,10 +342,10 @@ fn readTip(i: *Item, m: *bus.Message) bool {
 
 const Pixels = struct { w: usize, h: usize, argb: []const u8 };
 
-/// The picture nearest above the size we show, from a(iiay). Null leaves the
-/// message at the value only when it isn't one.
-fn readPixels(m: *bus.Message) ?*pics.Pic {
-    if (bus.sd_bus_message_enter_container(m, 'v', "a(iiay)") <= 0) return null;
+/// The picture nearest above the size we show, from a(iiay). Many send an empty
+/// list: they only have a name.
+fn readPixels(i: *Item, m: *bus.Message) bool {
+    if (bus.sd_bus_message_enter_container(m, 'v', "a(iiay)") <= 0) return false;
     _ = bus.sd_bus_message_enter_container(m, 'a', "(iiay)");
     var best: ?Pixels = null;
     while (bus.sd_bus_message_enter_container(m, 'r', "iiay") > 0) {
@@ -299,12 +363,8 @@ fn readPixels(m: *bus.Message) ?*pics.Pic {
     }
     _ = bus.sd_bus_message_exit_container(m);
     _ = bus.sd_bus_message_exit_container(m);
-    return fromPixels(best orelse return none()) catch none();
-}
-
-/// The value was read, but held no picture.
-fn none() ?*pics.Pic {
-    return pics.own(&.{}, 0, 0) catch null;
+    if (best) |p| i.sent = fromPixels(p) catch null;
+    return true;
 }
 
 /// The smallest that's big enough, else the biggest.
@@ -407,7 +467,7 @@ fn onRows(m: *bus.Message, _: ?*anyopaque, _: ?*bus.Error) callconv(.c) c_int {
     menu.freeRows();
     if (bus.sd_bus_message_is_method_error(m, null) <= 0) readRows(m) catch {};
     tidy(&menu.rows);
-    changed();
+    changed(null);
     return 1;
 }
 
@@ -608,4 +668,29 @@ test "an app is called what it wants shown, else its title, else its id" {
     try std.testing.expectEqualStrings("x", i.name());
     i.tip = words[0..5];
     try std.testing.expectEqualStrings("Tip", i.name());
+}
+
+test "the old icon stays until the new one is there, and the last ones are kept" {
+    var pic: [RECENT + 2]*pics.Pic = undefined;
+    for (&pic, 0..) |*p, n| p.* = try pics.own(try gpa.dupe(u32, &.{@intCast(n)}), 1, 1);
+    var i: Item = .{ .owner = undefined, .path = undefined };
+    try std.testing.expectEqual(null, i.icon());
+
+    i.sent = pic[0];
+    i.show(pic[1]);
+    pic[1].state = .loading;
+    try std.testing.expectEqual(pic[0], i.icon());
+    i.before = pic[2];
+    try std.testing.expectEqual(pic[2], i.icon());
+    pic[1].state = .missing;
+    try std.testing.expectEqual(pic[0], i.icon());
+    pic[1].state = .ready;
+    try std.testing.expectEqual(pic[1], i.icon());
+
+    // The same one again is held once; the oldest makes room.
+    i.show(pics.keep(pic[1]).?);
+    try std.testing.expectEqual(1, pic[1].users);
+    for (pic[2..]) |p| i.show(p);
+    try std.testing.expectEqual(pic[RECENT + 1], i.recent[0]);
+    try std.testing.expectEqual(pic[2], i.recent[RECENT - 1]);
 }

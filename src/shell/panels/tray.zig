@@ -212,7 +212,8 @@ fn paintLabel(q: Pen) void {
 /// An app's icon, or its first letter when it has none we can read. Apps leave
 /// different room around theirs, so what you see of it is made `size`.
 pub fn paintIcon(p: Pen, i: *const tray.Item, size: f32, cx: f32, cy: f32) void {
-    const pic = i.icon() orelse {
+    const shown = i.icon();
+    const pic = (if (shown) |s| s.picture() else null) orelse {
         if (!i.loading()) p.writeMid(.semibold, size * 0.75, cx, cy, i.name()[0..utf8.whole(i.name(), 1)], theme.now().on);
         return;
     };
@@ -222,7 +223,7 @@ pub fn paintIcon(p: Pen, i: *const tray.Item, size: f32, cx: f32, cy: f32) void 
     // Not much larger than it was meant to be: a small dot stays a small dot.
     const k = @min(size / @max(ink.w, ink.h), 1.8 * size / @max(w, h));
     const r: Rect = .{ .x = cx - (ink.x + ink.w / 2) * k, .y = cy - (ink.y + ink.h / 2) * k, .w = w * k, .h = h * k };
-    if (!i.symbolic or i.sent != null and pic.px.ptr == i.sent.?.px.ptr) return p.image(pic, r, 0);
+    if (!tray.symbolic(shown.?)) return p.image(pic, r, 0);
 
     // Only its shape counts: filled in with the colour of our text.
     var px: [tray.ICON_PX * tray.ICON_PX]u32 = undefined;

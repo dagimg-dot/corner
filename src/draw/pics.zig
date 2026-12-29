@@ -68,6 +68,12 @@ pub fn own(px: []u32, w: usize, h: usize) !*Pic {
     return p;
 }
 
+/// One more who shows it, and gives it back with `drop`.
+pub fn keep(pic: ?*Pic) ?*Pic {
+    if (pic) |p| p.users += 1;
+    return pic;
+}
+
 pub fn drop(pic: ?*Pic) void {
     const p = pic orelse return;
     p.users -= 1;
@@ -126,10 +132,16 @@ fn plainPath(name: []const u8, buf: []u8) []const u8 {
     return std.Uri.percentDecodeBackwards(buf, name[scheme.len..]);
 }
 
-test "a picture without pixels is none" {
+test "a picture without pixels is none, and one that's kept stays" {
     const empty = try own(&.{}, 0, 0);
-    defer drop(empty);
     try std.testing.expectEqual(null, empty.picture());
+    drop(empty);
+
+    const p = try own(try gpa.dupe(u32, &.{7}), 1, 1);
+    drop(keep(p));
+    try std.testing.expectEqual(7, p.picture().?.px[0]);
+    drop(p);
+    try std.testing.expectEqual(0, all.items.len);
 }
 
 test "file addresses" {
