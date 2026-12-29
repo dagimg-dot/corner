@@ -243,9 +243,9 @@ pub const Fonts = struct {
 
     /// The longest prefix of `s` that fits `max` px, with "…" when cut.
     pub fn fit(self: *Fonts, face: Face, px: f32, s: []const u8, max: f32, out: []u8) []const u8 {
-        if (self.width(face, px, s, false) <= max) return s;
+        if (self.width(face, px, s, true) <= max) return s;
         const ell = "…";
-        const room = max - self.width(face, px, ell, false);
+        const room = max - self.width(face, px, ell, true);
         const n = @min(self.prefix(face, px, s, room), out.len - ell.len);
         const end = utf8.whole(s, n);
         @memcpy(out[0..end], s[0..end]);
@@ -253,13 +253,13 @@ pub const Fonts = struct {
         return out[0 .. end + ell.len];
     }
 
-    /// How many bytes of `s` fit in `max` px.
+    /// How many bytes of `s` fit in `max` px, with tabular digits as `Pen` draws them.
     fn prefix(self: *Fonts, face: Face, px: f32, s: []const u8, max: f32) usize {
         var w: f32 = 0;
         var it = (std.unicode.Utf8View.init(s) catch return 0).iterator();
         while (true) {
             const at = it.i;
-            w += self.advance(face, px, it.nextCodepoint() orelse return s.len, false);
+            w += self.advance(face, px, it.nextCodepoint() orelse return s.len, true);
             if (w > max) return at;
         }
     }
@@ -299,6 +299,18 @@ test "wrapping breaks between words, splits long ones and keeps the rest on the 
 
     for (f.wrap(.text, 14, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", w, buf[0..2])) |l| try std.testing.expect(l.len > 5);
     try std.testing.expectEqual(0, f.wrap(.text, 14, "", w, &buf).len);
+}
+
+test "lines with many digits are as wide as they are drawn" {
+    var f = try Fonts.load(std.testing.allocator, @splat("/nowhere.ttf"));
+    defer f.arena.deinit();
+    const s = "(2511****1111) on 11/12/2026 17:11:11. Your transaction number is 11";
+    const max = f.width(.text, 14, s, false) * 0.6;
+
+    var lines: [4][]const u8 = undefined;
+    for (f.wrap(.text, 14, s, max, &lines)) |line| try std.testing.expect(f.width(.text, 14, line, true) <= max);
+    var buf: [128]u8 = undefined;
+    try std.testing.expect(f.width(.text, 14, f.fit(.text, 14, s, max, &buf), true) <= max);
 }
 
 test "missing fonts are drawn with the built-in one" {
