@@ -8,7 +8,7 @@ A desktop shell for niri in Zig, drawn by hand without a toolkit: bar, panels, n
 PATH=$HOME/.zvm/0.17.0:$PATH zig build run -Doptimize=ReleaseFast
 ```
 
-Debug builds draw about 10x slower. `corner.service` starts it at login.
+Debug builds draw about 10x slower. `extras/corner.service` starts it at login.
 
 | Command | Does |
 |---|---|
