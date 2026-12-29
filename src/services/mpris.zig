@@ -46,7 +46,7 @@ pub const Player = struct {
     length_us: i64 = 0,
     position_us: i64 = 0,
     position_at_ms: i64 = 0,
-    /// When it last started playing (or appeared): the most recent wins.
+    /// When it last started or stopped playing (or appeared): the most recent wins.
     stamp_ms: i64 = 0,
 
     /// How far it is, from 0 to 1; 0 for a live stream.
@@ -150,9 +150,15 @@ fn onAnswer(m: *dbus.Message, _: ?*anyopaque, _: ?*dbus.Error) callconv(.c) c_in
     const p = from(m) orelse return 1;
     const was = p.status;
     if (dbus.eachEntry(m, p, readProperty) < 0) return 1;
-    if (p.status == .playing and was != .playing) p.stamp_ms = c.monoMs();
+    stamp(p, was, c.monoMs());
     changed();
     return 1;
+}
+
+/// Also when it stops playing, so that a second press on play resumes what the
+/// first one paused.
+fn stamp(p: *Player, was: Status, now_ms: i64) void {
+    if ((p.status == .playing) != (was == .playing)) p.stamp_ms = now_ms;
 }
 
 fn readProperty(p: *Player, m: *dbus.Message, key: []const u8) bool {
@@ -203,7 +209,8 @@ fn lengthOf(us: i64) i64 {
     return if (us < 0 or us > longest) 0 else us;
 }
 
-/// The player to show: the latest to start playing, else the latest seen.
+/// The player to show: one that is playing, else a paused one, else a stopped
+/// one. Of several, the latest to have played.
 pub fn current() ?*Player {
     var best: ?*Player = null;
     for (players[0..count]) |*p| {
@@ -238,6 +245,19 @@ pub fn seek(p: *Player, to_us: i64) void {
     p.position_us = to_us;
     p.position_at_ms = c.monoMs();
     _ = dbus.sd_bus_call_method_async(dbus.session orelse return, null, &p.owner.buf, PATH, PLAYER, "SetPosition", null, null, "ox", @as([*:0]const u8, &p.track.buf), to_us);
+}
+
+test "pausing one of two keeps it the current one" {
+    defer count = 0;
+    count = 2;
+    players[0] = .{ .status = .playing, .stamp_ms = 1 };
+    // Started later, and was paused by hand since.
+    players[1] = .{ .status = .paused, .stamp_ms = 2 };
+    try std.testing.expectEqual(&players[0], current().?);
+
+    players[0].status = .paused;
+    stamp(&players[0], .playing, 3);
+    try std.testing.expectEqual(&players[0], current().?);
 }
 
 test "a live stream has no length" {
