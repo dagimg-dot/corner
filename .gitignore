@@ -2,3 +2,5 @@
 zig-out/
 # Photos of a real desktop.
 shots/
+# Mockups
+/design/
