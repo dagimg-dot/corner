@@ -48,6 +48,18 @@ pub fn draw(p: Pen, pose: Pose, x: f32, y: f32, side: f32, away: f32, big: canva
     }
 }
 
+/// The mark over a whole picture: the big piece rises from its corner, the small
+/// one is the rest.
+pub fn fill(cv: *canvas.Canvas, small: canvas.Color, between: canvas.Color, big: canvas.Color) void {
+    const w: f32 = @floatFromInt(cv.w);
+    const h: f32 = @floatFromInt(cv.h);
+    const side = @min(w, h);
+    cv.fillRect(.{ .x = 0, .y = 0, .w = w, .h = h }, 0, small);
+    for ([_]f32{ side * CUT / WHOLE, side }, [_]canvas.Color{ between, big }) |r, col| {
+        cv.cut(.{ .x = w - r, .y = h - r, .w = r, .h = r }, .{ .x = w, .y = h, .r = r }, null, col);
+    }
+}
+
 /// From where the small piece comes when it drops into its place.
 const FAR: f32 = 22;
 

@@ -162,14 +162,14 @@ pub fn markRead() void {
     touched();
 }
 
-/// Shows a message from the shell itself, which stays until `remove`, in the
-/// place of the one with this id. Returns its id.
-pub fn tell(id: ?u32, title: []const u8, body: []const u8) !u32 {
+/// Shows a message from the shell itself, in the place of the one with this id.
+/// A critical one stays until `remove`. Returns its id.
+pub fn tell(id: ?u32, title: []const u8, body: []const u8, critical: bool) !u32 {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     errdefer arena.deinit();
     const a = arena.allocator();
     const new = try a.create(Message);
-    new.* = .{ .arena = undefined, .id = id orelse nextId(), .app = "Corner", .title = try a.dupe(u8, title), .body = try plain(a, body), .critical = true, .silent = true, .at = c.time(null), .own = true };
+    new.* = .{ .arena = undefined, .id = id orelse nextId(), .app = "Corner", .title = try a.dupe(u8, title), .body = try plain(a, body), .critical = critical, .silent = true, .at = c.time(null), .own = true };
     new.arena = arena;
     const its = new.id;
     add(new);
@@ -685,7 +685,7 @@ test "the list is kept over a restart, and a broken line loses only its message"
     m.actions = &.{.{ .key = "yes", .label = "Yes" }};
     add(m);
     markRead();
-    _ = try tell(8, "Your settings weren't applied", "line 3");
+    _ = try tell(8, "Your settings weren't applied", "line 3", true);
 
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();

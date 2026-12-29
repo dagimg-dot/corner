@@ -49,9 +49,10 @@ pub fn run() !void {
 
     // What is on screen follows what the services say.
     for ([_]*(*const fn () void){
-        &clock.changed,   &machine.changed,  &niri.changed,      &mpris.changed,  &theme.changed,
+        &clock.changed,   &machine.changed,  &niri.changed,      &mpris.changed,
         &network.changed, &messages.changed, &bluetooth.changed, &upower.changed,
     }) |hook| hook.* = redraw;
+    theme.changed = themeChanged;
     audio.changed = panels.draw;
     volume.changed = volumeChanged;
     tray.changed = trayChanged;
@@ -89,6 +90,7 @@ pub fn run() !void {
     osd.light(); // from here on, only a change shows
 
     try globals.connect();
+    welcome(); // needs a screen
     try loop.run();
 }
 
@@ -96,6 +98,18 @@ fn redraw() void {
     bar.draw();
     panels.draw();
     popups.draw();
+}
+
+fn themeChanged() void {
+    redraw();
+    wallpaper.recolor();
+}
+
+/// Once, to someone new: what to do about the empty screen.
+fn welcome() void {
+    if (platform.state.get("wallpaper") != null or platform.state.get("welcomed") != null) return;
+    _ = messages.tell(null, "Corner is running", "To choose a wallpaper, run: corner wallpaper FILE", false) catch return;
+    platform.state.set("welcomed", "yes");
 }
 
 /// The message about a mistake in the settings, while there is one.
@@ -113,14 +127,14 @@ fn tellMistake() void {
         mistake = null;
         return;
     };
-    mistake = messages.tell(mistake, title, why) catch null;
+    mistake = messages.tell(mistake, title, why, true) catch null;
 }
 
 fn configChanged() void {
     if (config.problem == null) {
         useColors();
         custom.apply();
-        redraw();
+        themeChanged();
         apps.update();
     }
     tellMistake();

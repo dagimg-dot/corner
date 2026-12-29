@@ -1,12 +1,16 @@
 //! The picture behind everything, one per output, and a blurred one behind
 //! niri's overview. Another program decodes it straight into the buffer niri
 //! reads. The buffer goes away once niri has drawn it, so it costs nothing to show.
+//! Until one is chosen, Corner's mark fills the screen.
 const std = @import("std");
 const c = @import("platform").c;
 const wl = @import("platform").wl;
 const globals = @import("platform").globals;
 const job = @import("platform").job;
 const state = @import("platform").state;
+const canvas = @import("draw").canvas;
+const theme = @import("draw").theme;
+const logo = @import("ui").logo;
 
 const gpa = std.heap.c_allocator;
 const log = std.log.scoped(.wallpaper);
@@ -42,6 +46,8 @@ const Sheet = struct {
     fd: c_int = -1,
     pw: u32 = 0,
     ph: u32 = 0,
+    /// It shows the mark, in the theme's colours.
+    marked: bool = false,
     /// Something changed while decoding: do it again.
     stale: bool = false,
     /// The output went away while decoding: free it at the end.
@@ -147,8 +153,6 @@ fn decode(s: *Sheet) void {
         return;
     }
     var key: [48]u8 = undefined;
-    const path = s.next orelse state.get(keyOf(s.output, &key)) orelse state.get("wallpaper") orelse return;
-
     // The blurred one is small: niri stretches it, and nobody sees the pixels.
     const divide: u32 = if (s.blurred) 8 else 1;
     s.pw = (s.w * s.scale120 + 60) / 120 / divide;
@@ -156,11 +160,41 @@ fn decode(s: *Sheet) void {
     s.fd = c.memfd_create("corner-wallpaper", c.MFD_CLOEXEC);
     if (s.fd < 0) return log.err("no memory for it", .{});
 
+    const path = s.next orelse state.get(keyOf(s.output, &key)) orelse state.get("wallpaper") orelse {
+        const fd = s.fd;
+        s.fd = -1;
+        return mark(s, fd) catch |err| {
+            log.err("can't draw the mark: {t}", .{err});
+            _ = c.close(fd);
+        };
+    };
+
     run(s, path) catch |err| {
         log.err("can't start on {s}: {t}", .{ path, err });
         _ = c.close(s.fd);
         s.fd = -1;
     };
+}
+
+fn mark(s: *Sheet, fd: c_int) !void {
+    const len = s.pw * s.ph * 4;
+    if (c.ftruncate(fd, len) != 0) return error.Resize;
+    const map = c.mmap(null, len, c.PROT_READ | c.PROT_WRITE, c.MAP_SHARED, fd, 0);
+    if (map == std.math.maxInt(usize)) return error.Map;
+    const px: [*]u32 = @ptrFromInt(map);
+
+    var cv: canvas.Canvas = .init(px[0 .. s.pw * s.ph], s.pw, s.ph);
+    const t = theme.now();
+    logo.fill(&cv, t.surface.mix(t.primary, 0.11), t.surface, t.raised);
+    _ = c.munmap(px, len);
+
+    show(s, fd, len);
+    s.marked = true;
+}
+
+/// The theme's colours are different.
+pub fn recolor() void {
+    for (sheets.items) |s| if (s.marked) decode(s);
 }
 
 fn run(s: *Sheet, path: []const u8) !void {
@@ -197,6 +231,7 @@ fn decoded(arg: usize, ok: bool, _: []const u8) void {
 
 fn show(s: *Sheet, fd: c_int, len: u32) void {
     letGo(s);
+    s.marked = false;
     s.memory = fd;
     const pool = wl.shmCreatePool(globals.shm.?, fd, @intCast(len)) orelse return;
     defer wl.poolDestroy(pool);
