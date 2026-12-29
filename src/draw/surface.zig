@@ -330,10 +330,6 @@ pub const Pen = struct {
         p.cv.fillRect(p.px(r), radius * p.s, col);
     }
 
-    pub fn shadow(p: Pen, r: Rect, radius: f32, blur: f32, strength: f32) void {
-        p.cv.shadow(p.px(r), radius * p.s, blur * p.s, strength);
-    }
-
     pub fn image(p: Pen, pic: canvas.Picture, r: Rect, radius: f32) void {
         p.cv.image(pic, p.px(r), radius * p.s);
     }

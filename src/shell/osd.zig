@@ -130,7 +130,7 @@ fn paint(_: *Surface, p: Pen) void {
     const share = @min(@as(f32, @floatFromInt(level.percent)) / 100, 1);
 
     p.cv.fade = shown.x;
-    const b = p.at(AROUND, AROUND + 8 * (1 - shown.x));
+    const b = p.at(AROUND, AROUND * (2 - shown.x));
     controls.sheet(b, .{ .x = 0, .y = 0, .w = W, .h = H });
 
     const icon: Icon = switch (what) {

@@ -131,33 +131,6 @@ pub const Canvas = struct {
         self.roundRect(r, .{ rad, rad, rad, rad }, col);
     }
 
-    /// The soft dark edge that lifts a rounded box off what's behind it. The light
-    /// comes from above: it grows down the sides, and nothing is darker over the top.
-    pub fn shadow(self: *Canvas, box: Rect, rad: f32, blur: f32, strength: f32) void {
-        const h = @max(box.h - blur, @min(box.h, 2 * rad));
-        const r: Rect = .{ .x = box.x, .y = box.y + box.h - h, .w = box.w, .h = h };
-        const s = self.span(r.x - blur, r.y - blur, r.x + r.w + blur, r.y + r.h + blur) orelse return;
-        const hw = r.w * 0.5;
-        const hh = r.h * 0.5;
-        const black: Color = .{ .r = 0, .g = 0, .b = 0 };
-
-        for (s[1]..s[3]) |y| {
-            const py = @as(f32, @floatFromInt(y)) + 0.5 - r.y - hh;
-            var x = s[0];
-            while (x < s[2]) : (x += 1) {
-                const px = @as(f32, @floatFromInt(x)) + 0.5 - r.x - hw;
-                // The box covers its own middle: jump over it.
-                if (px > -hw + rad and px < hw - rad and @abs(py) < hh - rad) {
-                    x += @intFromFloat(hw - rad - px);
-                    continue;
-                }
-
-                const t = 1 - @max(sdBox(px, py, hw, hh, rad), 0) / blur;
-                if (t > 0) self.blend(y * self.w + x, black, strength * t * t * t);
-            }
-        }
-    }
-
     /// Source-over of a premultiplied pixel at `cov` coverage onto pixel `i`.
     inline fn over(self: *Canvas, i: usize, src: [4]f32, cov: f32) void {
         const k = cov * self.fade;
@@ -285,15 +258,6 @@ test "a wide rounded box is solid inside, with its corners cut" {
     cv.fillRect(.{ .x = 1, .y = 1, .w = 38, .h = 10 }, 4, col);
     for (5..35) |x| for (1..11) |y| try std.testing.expectEqual(@as(u32, 0xff10131b), buf[y * 40 + x]);
     for ([_]usize{ 1 * 40 + 1, 1 * 40 + 38, 10 * 40 + 1, 0, 11 * 40 + 20 }) |i| try std.testing.expect(buf[i] >> 24 < 128);
-}
-
-test "a shadow falls down and sideways, never up" {
-    var px: [60 * 60]u32 = @splat(0);
-    var cv: Canvas = .init(&px, 60, 60);
-    cv.shadow(.{ .x = 20, .y = 20, .w = 20, .h = 20 }, 4, 10, 0.5);
-    for (px[0 .. 20 * 60]) |v| try std.testing.expectEqual(0, v);
-    try std.testing.expect(px[42 * 60 + 30] > 0);
-    try std.testing.expect(px[36 * 60 + 17] > 0);
 }
 
 test "a picture fills its box, and drawing stays inside the clip" {

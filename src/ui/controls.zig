@@ -10,12 +10,11 @@ const mpris = @import("services").mpris;
 
 const KNOB = surface.KNOB;
 
-/// Room to leave around a sheet for its shadow.
-pub const AROUND: f32 = 28;
+/// Room to leave around a sheet: it moves by this much while it fades in.
+pub const AROUND: f32 = 8;
 
-/// What a menu or popup is drawn on: a box with a soft shadow.
+/// What a menu or popup is drawn on.
 pub fn sheet(p: Pen, r: Rect) void {
-    p.shadow(r, 8, AROUND, 0.55);
     p.box(r, 8, theme.now().surface);
 }
 

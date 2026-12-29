@@ -80,7 +80,7 @@ fn step(_: *Surface, dt: f32) bool {
 fn paint(_: *Surface, p: Pen) void {
     const t = theme.now();
     p.cv.fade = shown.x;
-    const box = p.at(AROUND, AROUND + 8 * (1 - shown.x));
+    const box = p.at(AROUND, AROUND * (2 - shown.x));
     controls.sheet(box, .{ .x = 0, .y = 0, .w = W - 2 * AROUND, .h = H - 2 * AROUND });
 
     for (actions, 0..) |a, i| {

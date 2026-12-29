@@ -85,8 +85,8 @@ pub const PADDING: f32 = 14;
 const RADIUS: f32 = 8;
 /// Between the bar and the panel.
 const DROP: f32 = 6;
-/// Room around it for its shadow.
-const AROUND: f32 = 26;
+/// Room around it, should a glide run a little past its end.
+const AROUND: f32 = 8;
 /// It comes down this far while it fades in.
 const SLIDE: f32 = 10;
 
@@ -351,7 +351,6 @@ fn paint(s: *Surface, p: Pen) void {
     const k = std.math.clamp(n.shown.x, 0, 1);
     const r: Rect = .{ .x = n.left.x - origin[front], .y = DROP - (1 - k) * SLIDE, .w = n.wide.x, .h = n.tall.x };
     p.cv.fade = k;
-    p.shadow(r, RADIUS, 20, 0.55);
     p.box(r, RADIUS, theme.now().surface);
 
     const before = p.clip(r);

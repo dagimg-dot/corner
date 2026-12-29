@@ -21,8 +21,8 @@ const gpa = std.heap.c_allocator;
 const WIDTH: f32 = 396;
 const GAP: f32 = 8;
 const DROP: f32 = 6;
-/// Around the cards, for their shadow and the bounce.
-const AROUND: f32 = 26;
+/// Around the cards, for the bounce.
+const AROUND: f32 = 8;
 
 const ON_SCREEN = 4;
 /// More than this of one app lie in a stack, which takes one of those places.
@@ -413,14 +413,6 @@ fn paint(s: *Surface, p: Pen) void {
 
             const y = p.snap(DROP + c.y.x);
             const h = p.snap(DROP + c.y.x + c.h.x) - y;
-            var shape = cards.shape(WIDTH, h, c.depth.x);
-            shape.x += x;
-            shape.y = y;
-            const fade = p.cv.fade;
-            p.cv.fade = fade * @min(3 - c.depth.x, 1);
-            p.shadow(shape, 8, 18, 0.45);
-            p.cv.fade = fade;
-
             const at = p.at(x, y);
             c.x.target = if (c.leaving == null and c.depth.target == 0 and cards.pointed(at, WIDTH, h)) 1 else 0;
             var buf: [24]u8 = undefined;
