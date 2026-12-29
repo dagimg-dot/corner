@@ -7,7 +7,7 @@
 </picture>
 </p>
 
-<p><img src="assets/screenshot.webp" alt="Four of Corner\'s panels below its bar: the calendar with Gregorian and Ethiopian dates, the quick panel with switches, volume and brightness, the music panel, and the activity panel" width="880"></p>
+<p><img src="assets/screenshot.webp" alt="Four of Corner's panels below its bar: the calendar with Gregorian and Ethiopian dates, the quick panel with switches, volume and brightness, the music panel, and the activity panel" width="880"></p>
 
 <p><strong>A small, fast desktop shell for niri.</strong><br>
 Everything on screen is drawn in Zig, without Qt or GTK.</p>
