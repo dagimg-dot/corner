@@ -7,6 +7,7 @@ const Spring = @import("draw").spring.Spring;
 const theme = @import("draw").theme;
 const Icon = @import("draw").text.Icon;
 const controls = @import("ui").controls;
+const logo = @import("ui").logo;
 const rows = @import("ui").rows;
 const bluetooth = @import("services").bluetooth;
 const earbuds = @import("services").earbuds;
@@ -28,6 +29,8 @@ var under_buf: [17]u8 = undefined;
 var under: []const u8 = "";
 
 const PAD = rows.PAD;
+/// While it's off.
+const EMPTY: f32 = 176;
 const BATTERY: f32 = 120;
 const NOISE: f32 = controls.TALL_CHOICES + 8;
 const LINE: f32 = 36;
@@ -89,6 +92,7 @@ fn light(at: *Spring, line: Line, i: usize) void {
 fn step(dt: f32) bool {
     var moving = mode_at.step(dt);
     if (plugs.step(dt)) moving = true;
+    if (bluetooth.searching and logo.look(dt)) moving = true;
     if (strength_at.step(dt)) moving = true;
     for (&shows) |*s| if (s.step(dt)) {
         moving = true;
@@ -111,6 +115,7 @@ fn batteryShown() f32 {
 /// Where the lines are going, not where they are: the card's spring is the same
 /// as theirs, so the two then move together.
 fn height() f32 {
+    if (!bluetooth.on) return EMPTY;
     var h = @as(f32, @floatFromInt(bluetooth.devices.len + 1)) * rows.ROW;
     for (bluetooth.devices) |d| if (std.mem.eql(u8, d.address, under)) {
         const battery = @max(going(.left), going(.right), going(.case));
@@ -119,7 +124,13 @@ fn height() f32 {
     return h;
 }
 
+fn turnOn(_: usize) void {
+    bluetooth.turn(true);
+}
+
 fn paint(p: Pen, w: f32) void {
+    if (!bluetooth.on) return logo.empty(p, w, EMPTY, .{ .pose = .off, .words = "Bluetooth is off", .turn_on = turnOn, .behind = theme.now().raised });
+
     var y: f32 = 0;
     for (bluetooth.devices, 0..) |d, i| {
         var buf: [32]u8 = undefined;
@@ -155,8 +166,9 @@ fn paint(p: Pen, w: f32) void {
     }
     _ = rows.row(p, y, w, .{
         .icon = .plus,
-        .text = if (!bluetooth.on) "Bluetooth is off" else if (bluetooth.searching) "Looking for devices…" else "Add a device",
-        .click = if (bluetooth.on and !bluetooth.searching) search else null,
+        .looking = bluetooth.searching,
+        .text = if (bluetooth.searching) "Looking for devices…" else "Add a device",
+        .click = if (bluetooth.searching) null else search,
     });
 }
 

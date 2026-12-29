@@ -5,6 +5,7 @@ const Pen = surface.Pen;
 const text = @import("draw").text;
 const theme = @import("draw").theme;
 const Spring = @import("draw").spring.Spring;
+const logo = @import("logo.zig");
 
 pub const ROW: f32 = 40;
 pub const HEADING: f32 = 32;
@@ -20,6 +21,8 @@ pub const TEXT: f32 = 54;
 
 pub const Row = struct {
     icon: text.Icon,
+    /// Corner's mark in place of the icon, on the lookout.
+    looking: bool = false,
     /// In use: its icon lights up.
     on: bool = false,
     text: []const u8,
@@ -91,7 +94,7 @@ pub fn row(p: Pen, y: f32, w: f32, r: Row) f32 {
         over = p.hit(box, .{ .click = f, .arg = r.arg });
         if (over) p.box(box, 5, t.hover);
     }
-    p.icon(r.icon, 18, ICONS, cy, if (r.on) t.primary else t.on);
+    if (r.looking) logo.draw(p, .looking, ICONS - 8, cy - 8, 16, 0, t.on, t.primary, t.raised) else p.icon(r.icon, 18, ICONS, cy, if (r.on) t.primary else t.on);
 
     var right = w - PAD;
     if (r.plug) |plug| {

@@ -62,6 +62,9 @@ pub var share_failed = false;
 /// Goes up with each `unshare`, so a code that comes too late is dropped.
 var shares: usize = 0;
 
+/// Until when a look around may still find more, on `monoMs`.
+var looks_until: i64 = 0;
+
 /// Called when any of it is different.
 pub var changed: *const fn () void = loop.nothing;
 
@@ -100,7 +103,12 @@ pub fn refresh() void {
 
 /// Looks around for networks first, which takes a few seconds.
 pub fn rescan() void {
+    looks_until = c.monoMs() + 6000;
     _ = job.run(&.{ "nmcli", "device", "wifi", "rescan" }, "", done, 0);
+}
+
+pub fn looking() bool {
+    return state.on and c.monoMs() < looks_until;
 }
 
 fn done(_: usize, _: bool, _: []const u8) void {
@@ -265,6 +273,8 @@ pub fn leave(n: Network) void {
 
 pub fn turn(on: bool) void {
     state.on = on;
+    // The card takes a while to wake up. Turned off it finds nothing at once.
+    if (on) looks_until = c.monoMs() + 10_000 else state.networks = &.{};
     changed();
     _ = job.run(&.{ "nmcli", "radio", "wifi", if (on) "on" else "off" }, "", done, 0);
 }

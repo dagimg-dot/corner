@@ -9,6 +9,7 @@ const Rect = surface.Rect;
 const Spring = @import("draw").spring.Spring;
 const text = @import("draw").text;
 const controls = @import("ui").controls;
+const logo = @import("ui").logo;
 const theme = @import("draw").theme;
 const messages = @import("services").messages;
 const Message = messages.Message;
@@ -21,7 +22,7 @@ const gpa = std.heap.c_allocator;
 const WIDTH: f32 = 392;
 const HEADER: f32 = 36;
 const GAP: f32 = 8;
-const EMPTY: f32 = 120;
+const EMPTY: f32 = 176;
 /// The line over an open stack: its app, "Show less" and an x.
 const TITLE: f32 = 28;
 /// A removed card leaves this far to the side.
@@ -350,8 +351,12 @@ fn paint(p: Pen) void {
     const none = std.math.clamp(empty.x, 0, 1);
     if (none > 0.5) {
         // Late, when the last card is nearly gone.
-        p.cv.fade = base * (2 * none - 1);
-        p.writeMid(.text, 14, panel.w / 2, HEADER + EMPTY / 2, "No notifications", t.muted);
+        const here = 2 * none - 1;
+        p.cv.fade = base * here;
+        logo.empty(p.at(0, HEADER), panel.w, EMPTY, if (messages.quiet)
+            .{ .pose = .moon, .words = "Do not disturb is on", .more = "New ones wait here", .behind = t.surface }
+        else
+            .{ .away = std.math.clamp(4 * (1 - none), 0, 1), .words = "No notifications", .behind = t.surface });
     }
     defer if (none < 1) {
         p.cv.fade = base * (1 - none);

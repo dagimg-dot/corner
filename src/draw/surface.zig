@@ -371,6 +371,15 @@ pub const Pen = struct {
         p.cv.ring((p.x + cx) * p.s, (p.y + cy) * p.s, radius * p.s, w * p.s, share, col);
     }
 
+    /// The part of `r` that is inside `in` and outside `out`.
+    pub fn cut(p: Pen, r: Rect, in: ?canvas.Circle, out: ?canvas.Circle, col: Color) void {
+        p.cv.cut(p.px(r), if (in) |a| p.circle(a) else null, if (out) |b| p.circle(b) else null, col);
+    }
+
+    fn circle(p: Pen, o: canvas.Circle) canvas.Circle {
+        return .{ .x = (p.x + o.x) * p.s, .y = (p.y + o.y) * p.s, .r = o.r * p.s };
+    }
+
     pub fn width(p: Pen, face: text.Face, size: f32, str: []const u8) f32 {
         return text.fonts.width(face, size * p.s, str, true) / p.s;
     }

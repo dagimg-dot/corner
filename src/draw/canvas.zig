@@ -45,6 +45,8 @@ pub const Rect = struct {
     }
 };
 
+pub const Circle = struct { x: f32, y: f32, r: f32 };
+
 pub const Canvas = struct {
     px: []u32,
     w: usize,
@@ -149,6 +151,22 @@ pub const Canvas = struct {
                 if (share < 1 and turnOf(px, py) * std.math.tau > turn)
                     d = @min(std.math.hypot(px, py + radius), std.math.hypot(px - end[0], py - end[1]));
                 const cov = std.math.clamp(0.5 + w / 2 - d, 0, 1);
+                if (cov > 0) self.blend(y * self.w + x, col, cov);
+            }
+        }
+    }
+
+    /// The part of `r` that is inside `in` and outside `out`.
+    pub fn cut(self: *Canvas, r: Rect, in: ?Circle, out: ?Circle, col: Color) void {
+        const s = self.span(r.x, r.y, r.x + r.w, r.y + r.h) orelse return;
+        for (s[1]..s[3]) |y| {
+            const py = @as(f32, @floatFromInt(y)) + 0.5;
+            for (s[0]..s[2]) |x| {
+                const px = @as(f32, @floatFromInt(x)) + 0.5;
+                var d = @max(@abs(px - r.x - r.w / 2) - r.w / 2, @abs(py - r.y - r.h / 2) - r.h / 2);
+                if (in) |c| d = @max(d, std.math.hypot(px - c.x, py - c.y) - c.r);
+                if (out) |c| d = @max(d, c.r - std.math.hypot(px - c.x, py - c.y));
+                const cov = std.math.clamp(0.5 - d, 0, 1);
                 if (cov > 0) self.blend(y * self.w + x, col, cov);
             }
         }
@@ -328,4 +346,19 @@ test "the visible part of a picture" {
     try std.testing.expectEqual(Rect{ .x = 1, .y = 1, .w = 1, .h = 2 }, pic.ink());
     px = @splat(0);
     try std.testing.expectEqual(Rect{ .x = 0, .y = 0, .w = 4, .h = 4 }, pic.ink());
+}
+
+test "a corner cut from a square: two pieces that don't touch" {
+    var px: [96 * 96]u32 = @splat(0);
+    var cv: Canvas = .init(&px, 96, 96);
+    const square: Rect = .{ .x = 0, .y = 0, .w = 96, .h = 96 };
+    cv.cut(square, .{ .x = 96, .y = 96, .r = 96 }, null, .hex(0xffffff));
+    cv.cut(square, null, .{ .x = 96, .y = 96, .r = 106 }, .hex(0xff0000));
+
+    try std.testing.expectEqual(0xffffffff, px[95 * 96 + 95]);
+    try std.testing.expectEqual(0xffff0000, px[0]);
+    // On the diagonal the gap lies from 21 to 28 pixels in.
+    try std.testing.expectEqual(0xffff0000, px[20 * 96 + 20]);
+    for (22..27) |i| try std.testing.expectEqual(0, px[i * 96 + i]);
+    try std.testing.expectEqual(0xffffffff, px[29 * 96 + 29]);
 }

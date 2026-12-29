@@ -8,6 +8,7 @@ const Key = @import("platform").keyboard.Key;
 const theme = @import("draw").theme;
 const Spring = @import("draw").spring.Spring;
 const check = @import("services").check;
+const logo = @import("ui").logo;
 const rows = @import("ui").rows;
 const network = @import("services").network;
 const format = @import("platform").format;
@@ -24,6 +25,8 @@ const TOP: f32 = 8;
 const STOP: f32 = 44;
 const PATH: f32 = TOP + STOP + 24;
 const VERDICT: f32 = 40;
+/// In place of the networks when there are none.
+const EMPTY: f32 = 176;
 /// The code that opens under the row of the network in use.
 const SQUARE: f32 = 152;
 const CODE: f32 = SQUARE + 16;
@@ -36,6 +39,8 @@ var asking_buf: [64]u8 = undefined;
 var asking: []const u8 = "";
 var password: [LONGEST]u8 = undefined;
 var typed: usize = 0;
+/// The mark was moving in the last frame.
+var looking = false;
 /// The question is scrolled into view when it opens: how far that is, and was
 /// when it was last drawn.
 var bring: Spring = .amount;
@@ -80,7 +85,10 @@ fn step(dt: f32) bool {
     // Closed again: the code goes.
     if (!moving and open.x == 0 and !sharing) network.unshare();
     const plugging = plugs.step(dt);
-    return moving or drawing or scrolling or plugging;
+    // Drawn once more when it ends, for the other words.
+    const looked = looking;
+    looking = network.state.networks.len == 0 and network.looking() and logo.look(dt);
+    return moving or drawing or scrolling or plugging or looking or looked;
 }
 
 /// Wipes the password that was being typed.
@@ -95,8 +103,9 @@ fn height() f32 {
     if (network.code.side == 0) open.jump(0);
     open.target = if (sharing and network.code.side > 0) 1 else 0;
 
+    if (nothing()) return EMPTY;
     const list = network.state.networks;
-    var h: f32 = PATH + VERDICT + rows.HEADING + @as(f32, @floatFromInt(@max(list.len, 1))) * rows.ROW;
+    var h: f32 = PATH + VERDICT + rows.HEADING + if (list.len == 0) EMPTY else @as(f32, @floatFromInt(list.len)) * rows.ROW;
     if (network.state.current()) |n| {
         h += 3 * rows.FACT;
         if (n.shareable) h += open.x * CODE;
@@ -119,7 +128,28 @@ fn counting() bool {
     return check.seen.link != .none or (!check.seen.looked and network.state.current() != null);
 }
 
+/// No networks and no other way out either: there is no path to draw.
+fn nothing() bool {
+    if (network.state.networks.len > 0 or (network.state.on and network.signal != null)) return false;
+    return check.seen.link == .none or check.seen.link == .wifi;
+}
+
+fn paintEmpty(p: Pen, w: f32) void {
+    const behind = theme.now().raised;
+    logo.empty(p, w, EMPTY, if (!network.state.on)
+        .{ .pose = .off, .words = "Wi-Fi is off", .turn_on = turnOn, .behind = behind }
+    else if (network.looking())
+        .{ .pose = .looking, .words = "Looking for networks", .behind = behind }
+    else
+        .{ .pose = .far, .words = "No networks in range", .behind = behind });
+}
+
+fn turnOn(_: usize) void {
+    network.turn(true);
+}
+
 fn paint(p: Pen, w: f32) void {
+    if (nothing()) return paintEmpty(p, w);
     var buf: [80]u8 = undefined;
     const report = check.report(&check.seen, network.state.on, network.state.current() != null, &buf);
     paintPath(p.at(0, TOP), w, report);
@@ -140,9 +170,7 @@ fn paint(p: Pen, w: f32) void {
         y = rows.fact(p, y, w, "Right now", now);
     }
     y = rows.heading(p, y, "Networks");
-    if (network.state.networks.len == 0) {
-        _ = p.write(.text, 13.5, PAD, y + rows.ROW / 2, if (network.state.on) "No networks in range" else "Wi-Fi is off", theme.now().muted);
-    }
+    if (network.state.networks.len == 0) paintEmpty(p.at(0, y), w);
 
     for (network.state.networks, 0..) |n, i| {
         const joining = std.mem.eql(u8, network.joining, n.name);

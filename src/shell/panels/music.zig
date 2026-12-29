@@ -4,6 +4,7 @@ const surface = @import("draw").surface;
 const Pen = surface.Pen;
 const Rect = surface.Rect;
 const controls = @import("ui").controls;
+const logo = @import("ui").logo;
 const theme = @import("draw").theme;
 const pics = @import("draw").pics;
 const mpris = @import("services").mpris;
@@ -11,7 +12,7 @@ const format = @import("platform").format;
 const panels = @import("../panels.zig");
 
 const WIDTH: f32 = 292;
-const EMPTY: f32 = 120;
+const EMPTY: f32 = 172;
 
 // The record: its cover, and around it the ring that says how far it is.
 const COVER: f32 = 164;
@@ -45,14 +46,17 @@ fn height() f32 {
 
 fn paint(p: Pen) void {
     const t = theme.now();
-    const player = playing() orelse return p.writeMid(.text, 14, WIDTH / 2, EMPTY / 2, "Nothing is playing", t.muted);
+    const player = playing() orelse return logo.empty(p, WIDTH, EMPTY, .{ .pose = .record, .side = 64, .words = "Nothing is playing", .behind = t.surface });
 
     const mid = WIDTH / 2;
     const cy = TOP + WHOLE / 2;
     const disc: Rect = .{ .x = mid - COVER / 2, .y = cy - COVER / 2, .w = COVER, .h = COVER };
     if (cover.follow(player.art.text(), @intFromFloat(@round(COVER * p.s)))) |pic| p.image(pic, disc, COVER / 2) else {
+        // No cover: the record itself, with its grooves and its label.
         p.box(disc, COVER / 2, t.raised);
-        p.icon(.music, 44, mid, cy, t.muted);
+        for ([_]f32{ 0.88, 0.76, 0.64, 0.52 }) |r| p.ring(mid, cy, COVER / 2 * r, 1, 1, t.hover);
+        p.box(.{ .x = mid - 28, .y = cy - 28, .w = 56, .h = 56 }, 28, t.primary);
+        p.box(.{ .x = mid - 5, .y = cy - 5, .w = 10, .h = 10 }, 5, t.surface);
     }
 
     const radius = (WHOLE - RING) / 2;
