@@ -13,7 +13,12 @@ const panels = @import("../panels.zig");
 
 const CELL: f32 = 46;
 const ROW: f32 = 42;
-const WEEKDAYS: f32 = 56;
+/// The middle of the first year's bar, and how far below it the other one is.
+const YEARS: f32 = 58;
+const YEAR: f32 = 18;
+/// The year and the percentage each have this much beside the bar.
+const BESIDE: f32 = 41;
+const WEEKDAYS: f32 = 100;
 const GRID: f32 = WEEKDAYS + 18;
 /// How far a title moves while it fades.
 const TITLE_WAY: f32 = 10;
@@ -158,6 +163,7 @@ fn height() f32 {
 fn paint(p: Pen) void {
     const t = theme.now();
     paintTitles(p);
+    paintYears(p);
     controls.iconButton(p, .chevron_up, 18, 32, panel.w - 1.5 * CELL, 20, t.on, turn, 0);
     controls.iconButton(p, .chevron_down, 18, 32, panel.w - 0.5 * CELL, 20, t.on, turn, 1);
 
@@ -187,6 +193,47 @@ fn paintTitle(p: Pen, which: Shown) void {
     const m = month(which.which, clock.now.day(), which.by, &a, &b);
     _ = p.write(.semibold, 17, 0, 11, m.title, t.on);
     _ = p.write(.text, 12.5, 0, 32, m.subtitle, t.secondary);
+}
+
+/// How much of a year is over at the end of a day.
+const Year = struct {
+    y: i64,
+    share: f32,
+
+    fn of(which: Leading, day: i64) Year {
+        const y = if (which == .gregorian) dates.fromDay(day).y else dates.toEthiopian(day).y;
+        const first = if (which == .gregorian) dates.toDay(y, 1) else dates.fromEthiopian(y, 1);
+        const after = if (which == .gregorian) dates.toDay(y + 1, 1) else dates.fromEthiopian(y + 1, 1);
+        return .{ .y = y, .share = @as(f32, @floatFromInt(day + 1 - first)) / @as(f32, @floatFromInt(after - first)) };
+    }
+};
+
+/// How far this year is in both calendars, the leading one on top.
+fn paintYears(p: Pen) void {
+    const t = theme.now();
+    const today = clock.now.day();
+    const gregorian: Year = .of(.gregorian, today);
+    const ethiopian: Year = .of(.ethiopian, today);
+
+    paintYear(p.at(0, YEARS), gregorian, ethiopian, t.on);
+    paintYear(p.at(0, YEARS + YEAR), ethiopian, gregorian, t.secondary);
+}
+
+/// One bar, on its way from `from` to `to` while the calendars swap. The words
+/// change halfway, when they can't be seen.
+fn paintYear(p: Pen, from: Year, to: Year, col: Color) void {
+    const t = theme.now();
+    const w = panel.w - 2 * BESIDE;
+    const share = from.share + (to.share - from.share) * swapped.x;
+    p.box(.{ .x = BESIDE, .y = -2, .w = w, .h = 4 }, 2, t.hover);
+    p.box(.{ .x = BESIDE, .y = -2, .w = w * std.math.clamp(share, 0, 1), .h = 4 }, 2, col);
+
+    const shows = if (swapped.x < 0.5) from else to;
+    const words = t.muted.alpha(@min(@abs(2 * swapped.x - 1), 1));
+    var buf: [24]u8 = undefined;
+    _ = p.write(.text, 12, 0, 0, std.fmt.bufPrint(&buf, "{d}", .{shows.y}) catch "", words);
+    // Rounded down: 100% is only for the last day.
+    p.writeEnd(.text, 12, panel.w, 0, std.fmt.bufPrint(&buf, "{d}%", .{@as(u8, @intFromFloat(shows.share * 100))}) catch "", words);
 }
 
 /// The part of the endless strip of weeks that shows now.
@@ -267,6 +314,22 @@ test "months in both calendars" {
     try std.testing.expectEqual(6, pagume.len);
 
     try std.testing.expectEqualStrings("January 2027", month(.gregorian, today, 1, &a, &b).title);
+}
+
+test "how much of the year is over, in both calendars" {
+    const Case = struct { Leading, i64, i64, f32 };
+    for ([_]Case{
+        .{ .gregorian, 20816, 2026, 363.0 / 365.0 }, // 2026-12-29
+        .{ .gregorian, 20818, 2026, 1 }, // its last day
+        .{ .gregorian, 20819, 2027, 1.0 / 365.0 },
+        .{ .ethiopian, 20816, 2019, 110.0 / 366.0 }, // 20 Tahsas, a leap year
+        .{ .ethiopian, 21072, 2019, 1 }, // 6 Pagume
+        .{ .ethiopian, 21073, 2020, 1.0 / 365.0 },
+    }) |k| {
+        const year: Year = .of(k[0], k[1]);
+        try std.testing.expectEqual(k[2], year.y);
+        try std.testing.expectApproxEqAbs(k[3], year.share, 0.00001);
+    }
 }
 
 test "turning to any month comes to rest, with its first week on top" {
