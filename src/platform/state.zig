@@ -6,16 +6,12 @@ const c = @import("c.zig");
 
 const gpa = std.heap.c_allocator;
 
-extern fn rename(from: [*:0]const u8, to: [*:0]const u8) c_int;
-
-const O_WRONLY_CREAT_TRUNC = 0o1 | 0o100 | 0o1000;
-
 var text: []u8 = "";
 
 pub fn load() void {
     var pb: [256]u8 = undefined;
     var buf: [8192]u8 = undefined;
-    const all = c.readSmall(path(&pb, "") orelse return, &buf) orelse return;
+    const all = c.readSmall(path(&pb) orelse return, &buf) orelse return;
     text = gpa.dupe(u8, all) catch "";
 }
 
@@ -52,24 +48,17 @@ fn with(all: []const u8, key: []const u8, value: []const u8) ![]u8 {
 
 fn save() !void {
     var pb: [256]u8 = undefined;
-    var nb: [256]u8 = undefined;
-    const file = path(&pb, "") orelse return error.NoHome;
-    const new = path(&nb, ".new") orelse return error.NoHome;
+    const file = path(&pb) orelse return error.NoHome;
 
     const slash = std.mem.lastIndexOfScalar(u8, std.mem.span(file), '/').?;
     var dir: [256]u8 = undefined;
     _ = c.mkdir(try std.mem.printSentinel(&dir, "{s}", .{file[0..slash]}, 0), 0o700);
-
-    const fd = c.open(new, O_WRONLY_CREAT_TRUNC | c.O_CLOEXEC, @as(c_uint, 0o600));
-    if (fd < 0) return error.Open;
-    const n = c.write(fd, text.ptr, text.len);
-    _ = c.close(fd);
-    if (n != text.len or rename(new, file) != 0) return error.Write;
+    try c.replaceFile(file, text);
 }
 
-fn path(buf: []u8, end: []const u8) ?[*:0]const u8 {
+fn path(buf: []u8) ?[*:0]const u8 {
     const home = c.getenv("HOME") orelse return null;
-    return std.mem.printSentinel(buf, "{s}/.local/state/corner/state{s}", .{ home, end }, 0) catch null;
+    return std.mem.printSentinel(buf, "{s}/.local/state/corner/state", .{home}, 0) catch null;
 }
 
 test "a line is found whole, replaced, and the others stay" {

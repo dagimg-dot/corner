@@ -1,5 +1,6 @@
 //! The libc calls the shell makes, declared by hand so the std API churn
 //! between Zig releases never touches the event loop.
+const std = @import("std");
 
 pub const pollfd = extern struct { fd: c_int, events: c_short, revents: c_short = 0 };
 pub const POLLIN: c_short = 0x001;
@@ -25,6 +26,7 @@ pub const tm = extern struct {
 };
 
 pub const O_RDONLY: c_int = 0;
+const O_WRONLY_CREAT_TRUNC: c_int = 0o1 | 0o100 | 0o1000;
 pub const O_NONBLOCK: c_int = 0o4000;
 pub const F_SETFL: c_int = 4;
 pub const F_SETFD: c_int = 2;
@@ -49,6 +51,7 @@ pub extern "c" fn read(fd: c_int, buf: [*]u8, n: usize) isize;
 pub extern "c" fn write(fd: c_int, buf: [*]const u8, n: usize) isize;
 pub extern "c" fn close(fd: c_int) c_int;
 pub extern "c" fn open(path: [*:0]const u8, flags: c_int, ...) c_int;
+pub extern "c" fn rename(from: [*:0]const u8, to: [*:0]const u8) c_int;
 pub extern "c" fn memfd_create(name: [*:0]const u8, flags: c_uint) c_int;
 pub extern "c" fn ftruncate(fd: c_int, len: i64) c_int;
 pub extern "c" fn mmap(addr: ?*anyopaque, len: usize, prot: c_int, flags: c_int, fd: c_int, off: i64) usize;
@@ -100,14 +103,64 @@ pub fn monoMs() i64 {
     return ts.sec * 1000 + @divTrunc(ts.nsec, 1_000_000);
 }
 
-/// Reads a small file (sysfs, /proc) into `buf`; null when it can't.
+/// Reads a file into `buf`, or as much of it as fits; null when it can't. To the
+/// end: the kernel hands out its own long ones (/proc) in pieces.
 pub fn readSmall(path: [*:0]const u8, buf: []u8) ?[]u8 {
     const fd = open(path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return null;
     defer _ = close(fd);
-    const n = read(fd, buf.ptr, buf.len);
-    if (n <= 0) return null;
-    return buf[0..@intCast(n)];
+
+    var len: usize = 0;
+    while (len < buf.len) {
+        const n = read(fd, buf[len..].ptr, buf.len - len);
+        if (n <= 0) break;
+        len += @intCast(n);
+    }
+    return if (len > 0) buf[0..len] else null;
+}
+
+/// Writes a file that only this person can read. It's never half there: it is
+/// written beside the old one, then takes its place.
+pub fn replaceFile(path: [*:0]const u8, bytes: []const u8) !void {
+    var buf: [260]u8 = undefined;
+    const new = try std.fmt.bufPrintSentinel(&buf, "{s}.new", .{path}, 0);
+    const fd = open(new, O_WRONLY_CREAT_TRUNC | O_CLOEXEC, @as(c_uint, 0o600));
+    if (fd < 0) return error.Open;
+
+    var done: usize = 0;
+    while (done < bytes.len) {
+        const n = write(fd, bytes.ptr + done, bytes.len - done);
+        if (n <= 0) break;
+        done += @intCast(n);
+    }
+    _ = close(fd);
+    if (done != bytes.len or rename(new, path) != 0) return error.Write;
+}
+
+test "a long file of the kernel's is read past its first piece" {
+    const buf = try std.testing.allocator.alloc(u8, 256 * 1024);
+    defer std.testing.allocator.free(buf);
+    const all = readSmall("/proc/kallsyms", buf) orelse return error.SkipZigTest;
+    try std.testing.expectEqual(buf.len, all.len);
+    try std.testing.expectEqual(null, readSmall("/proc/not/there", buf));
+}
+
+test "a file is replaced whole, and stays when it can't be" {
+    var dir = std.testing.tmpDir(.{});
+    defer dir.cleanup();
+    var pb: [128]u8 = undefined;
+    const path = try std.fmt.bufPrintSentinel(&pb, ".zig-cache/tmp/{s}/kept", .{dir.sub_path}, 0);
+    var buf: [32]u8 = undefined;
+
+    try replaceFile(path, "a longer one");
+    try replaceFile(path, "short");
+    try std.testing.expectEqualStrings("short", readSmall(path, &buf).?);
+
+    var nb: [128]u8 = undefined;
+    const in_the_way = try std.fmt.bufPrintSentinel(&nb, "{s}.new", .{path}, 0);
+    try std.testing.expectEqual(0, mkdir(in_the_way, 0o700));
+    try std.testing.expectError(error.Open, replaceFile(path, "lost"));
+    try std.testing.expectEqualStrings("short", readSmall(path, &buf).?);
 }
 
 pub const sockaddr_un = extern struct {

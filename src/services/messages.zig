@@ -13,10 +13,6 @@ const mpris = @import("mpris.zig");
 
 const gpa = std.heap.c_allocator;
 
-extern fn rename(from: [*:0]const u8, to: [*:0]const u8) c_int;
-
-const O_WRONLY_CREAT_TRUNC = 0o1 | 0o100 | 0o1000;
-
 const NAME = "org.freedesktop.Notifications";
 const PATH = "/org/freedesktop/Notifications";
 
@@ -531,31 +527,18 @@ fn keep(ms: i64) i64 {
 }
 
 /// One file for each session, readable by nobody else.
-fn keptPath(buf: []u8, end: []const u8) ?[*:0]const u8 {
+fn keptPath(buf: []u8) ?[*:0]const u8 {
     const dir = c.getenv("XDG_RUNTIME_DIR") orelse return null;
     const display = std.fs.path.basename(std.mem.span(c.getenv("WAYLAND_DISPLAY") orelse return null));
-    return std.mem.printSentinel(buf, "{s}/corner-messages-{s}{s}", .{ dir, display, end }, 0) catch null;
+    return std.mem.printSentinel(buf, "{s}/corner-messages-{s}", .{ dir, display }, 0) catch null;
 }
 
 fn save() !void {
     var pb: [256]u8 = undefined;
-    var nb: [256]u8 = undefined;
-    const file = keptPath(&pb, "") orelse return;
-    const new = keptPath(&nb, ".new") orelse return;
+    const file = keptPath(&pb) orelse return;
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
-    const bytes = try encode(arena.allocator());
-
-    const fd = c.open(new, O_WRONLY_CREAT_TRUNC | c.O_CLOEXEC, @as(c_uint, 0o600));
-    if (fd < 0) return error.Open;
-    var done: usize = 0;
-    while (done < bytes.len) {
-        const n = c.write(fd, bytes.ptr + done, bytes.len - done);
-        if (n <= 0) break;
-        done += @intCast(n);
-    }
-    _ = c.close(fd);
-    if (done != bytes.len or rename(new, file) != 0) return error.Write;
+    try c.replaceFile(file, try encode(arena.allocator()));
 }
 
 fn encode(a: std.mem.Allocator) ![]const u8 {
@@ -572,7 +555,7 @@ fn encode(a: std.mem.Allocator) ![]const u8 {
 fn load() void {
     var pb: [256]u8 = undefined;
     // Not waiting for whatever else might be lying there under that name.
-    const fd = c.open(keptPath(&pb, "") orelse return, c.O_RDONLY | c.O_NONBLOCK | c.O_CLOEXEC);
+    const fd = c.open(keptPath(&pb) orelse return, c.O_RDONLY | c.O_NONBLOCK | c.O_CLOEXEC);
     if (fd < 0) return;
     defer _ = c.close(fd);
 

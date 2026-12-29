@@ -131,27 +131,12 @@ const Counters = struct {
         var buf: [32 * 1024]u8 = undefined;
         return .{
             .ms = c.monoMs(),
-            .cores = coreTimes(readAll("/proc/stat", &buf)),
-            .network = networkBytes(readAll("/proc/net/dev", &buf)),
-            .disk = diskBytes(readAll("/proc/diskstats", &buf)),
+            .cores = coreTimes(c.readSmall("/proc/stat", &buf) orelse ""),
+            .network = networkBytes(c.readSmall("/proc/net/dev", &buf) orelse ""),
+            .disk = diskBytes(c.readSmall("/proc/diskstats", &buf) orelse ""),
         };
     }
 };
-
-/// The kernel hands out long files in pieces.
-fn readAll(path: [*:0]const u8, buf: []u8) []const u8 {
-    const fd = c.open(path, c.O_RDONLY | c.O_CLOEXEC);
-    if (fd < 0) return "";
-    defer _ = c.close(fd);
-
-    var len: usize = 0;
-    while (len < buf.len) {
-        const n = c.read(fd, buf[len..].ptr, buf.len - len);
-        if (n <= 0) break;
-        len += @intCast(n);
-    }
-    return buf[0..len];
-}
 
 fn number(s: ?[]const u8) u64 {
     return std.fmt.parseInt(u64, s orelse return 0, 10) catch 0;
