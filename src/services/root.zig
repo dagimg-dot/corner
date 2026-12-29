@@ -2,6 +2,7 @@
 pub const audio = @import("audio.zig");
 pub const backlight = @import("backlight.zig");
 pub const bluetooth = @import("bluetooth.zig");
+pub const check = @import("check.zig");
 pub const clock = @import("clock.zig");
 pub const dates = @import("dates.zig");
 pub const earbuds = @import("earbuds.zig");

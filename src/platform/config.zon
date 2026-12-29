@@ -20,10 +20,11 @@
     // the colour the icon had. The names:
     //   alert battery bell bell_off bluetooth bolt check chevron_down
     //   chevron_left chevron_right chevron_up coffee contrast cpu
-    //   device_speaker download headphones keyboard laptop lock logout memory
-    //   message microphone microphone_off moon mouse music next pause phone
-    //   photo play plus power previous restart sun terminal volume volume_low
-    //   volume_none volume_off wifi wifi_0 wifi_1 wifi_2 wifi_off x
+    //   device_speaker download globe headphones keyboard laptop lock logout
+    //   memory message microphone microphone_off moon mouse music next pause
+    //   phone photo play plus power previous restart router sun terminal
+    //   volume volume_low volume_none volume_off wifi wifi_0 wifi_1 wifi_2
+    //   wifi_off x
 
     // The bar's pieces. Move a name to move the piece, delete it to hide it.
     // bluetooth shows while Bluetooth is on, music while a song is there.

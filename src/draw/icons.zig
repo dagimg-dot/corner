@@ -62,6 +62,7 @@ pub const Icon = enum {
     cpu,
     device_speaker,
     download,
+    globe,
     headphones,
     keyboard,
     laptop,
@@ -83,6 +84,7 @@ pub const Icon = enum {
     power,
     previous,
     restart,
+    router,
     sun,
     terminal,
     volume,
@@ -164,6 +166,11 @@ const drawings: std.enums.EnumArray(Icon, []const Part) = .init(.{
         .{ .faint_shape, .{ .path = "M3.75 15.5H20.25V17.75A2.5 2.5 0 0 1 17.75 20.25H6.25A2.5 2.5 0 0 1 3.75 17.75Z" } },
         .{ .faint_line, .{ .path = "M3.75 15.5V17.75A2.5 2.5 0 0 0 6.25 20.25H17.75A2.5 2.5 0 0 0 20.25 17.75V15.5" } },
         .{ .line, .{ .path = "M12 3.5V14.75M7.5 10.25L12 14.75L16.5 10.25" } },
+    },
+    .globe = &.{
+        .{ .faint_shape, .{ .disc = .{ 12, 12, 8.75 } } },
+        .{ .line, .{ .path = "M3.25 12A8.75 8.75 0 1 1 20.75 12A8.75 8.75 0 1 1 3.25 12ZM3.75 12H20.25" } },
+        .{ .line, .{ .path = "M12 3.25C9.6 5.5 8.5 8.6 8.5 12C8.5 15.4 9.6 18.5 12 20.75C14.4 18.5 15.5 15.4 15.5 12C15.5 8.6 14.4 5.5 12 3.25Z" } },
     },
     .headphones = &.{
         .{ .faint_line, .{ .path = "M4 14.5V12A8 8 0 0 1 20 12V14.5" } },
@@ -262,6 +269,12 @@ const drawings: std.enums.EnumArray(Icon, []const Part) = .init(.{
         .{ .faint_shape, .{ .disc = .{ 12, 12, 7.75 } } },
         .{ .line, .{ .path = "M19.75 12A7.75 7.75 0 1 1 17.5 6.5" } },
         .{ .line, .{ .path = "M17.9 2.75V6.9H13.75" } },
+    },
+    .router = &.{
+        .{ .faint_body, .{ .box = .{ 3.25, 13.25, 20.75, 20.25, 2.5 } } },
+        .{ .shape, .{ .disc = .{ 7.25, 16.75, 1.1 } } },
+        .{ .shape, .{ .disc = .{ 10.75, 16.75, 1.1 } } },
+        .{ .line, .{ .path = "M16.25 13.25V9M13.3 6.6A4.25 4.25 0 0 1 19.2 6.6" } },
     },
     .sun = &.{
         .{ .body, .{ .disc = .{ 12, 12, 4.25 } } },
