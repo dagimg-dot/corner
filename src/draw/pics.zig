@@ -73,6 +73,31 @@ pub fn drop(pic: ?*Pic) void {
     if (p.users == 0 and p.state != .loading) free(p); // one still loading goes when it's done
 }
 
+/// A picture that follows its name: asked for anew only when that changes.
+pub const Held = struct {
+    pic: ?*Pic = null,
+    name: [512]u8 = undefined,
+    len: usize = 0,
+
+    /// The picture called `name`, `side` pixels square; null until it's there.
+    pub fn follow(h: *Held, name: []const u8, side: usize) ?Picture {
+        const short = name[0..@min(name.len, h.name.len)];
+        const same = h.pic != null and h.pic.?.w == side and std.mem.eql(u8, h.name[0..h.len], short);
+        if (!same) {
+            h.forget();
+            @memcpy(h.name[0..short.len], short);
+            h.len = short.len;
+            if (name.len > 0) h.pic = get(&.{name}, side, side, .cover);
+        }
+        return if (h.pic) |p| p.picture() else null;
+    }
+
+    pub fn forget(h: *Held) void {
+        drop(h.pic);
+        h.pic = null;
+    }
+};
+
 fn free(p: *Pic) void {
     _ = all.swapRemove(std.mem.indexOfScalar(*Pic, all.items, p).?);
     gpa.free(p.key);

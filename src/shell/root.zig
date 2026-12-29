@@ -77,6 +77,7 @@ pub fn run() !void {
     services.sleep.start();
     bluetooth.start();
     upower.start();
+    try bar.start();
     try toasts.start();
     try panels.start();
     try osd.start();
@@ -143,7 +144,7 @@ fn useColors() void {
 fn picturesChanged() void {
     toasts.picturesChanged();
     panels.draw();
-    trayChanged();
+    trayChanged(); // draws the bar too
 }
 
 fn trayChanged() void {

@@ -49,6 +49,13 @@ pub const Player = struct {
     /// When it last started playing (or appeared): the most recent wins.
     stamp_ms: i64 = 0,
 
+    /// How far it is, from 0 to 1; 0 for a live stream.
+    pub fn share(p: *const Player) f32 {
+        if (p.length_us <= 0) return 0;
+        const at = @as(f64, @floatFromInt(p.positionUs())) / @as(f64, @floatFromInt(p.length_us));
+        return @floatCast(std.math.clamp(at, 0, 1));
+    }
+
     /// Where playback is now, worked out from the last report.
     pub fn positionUs(p: *const Player) i64 {
         const since = if (p.status == .playing) (c.monoMs() - p.position_at_ms) * 1000 else 0;

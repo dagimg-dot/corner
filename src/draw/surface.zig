@@ -59,10 +59,32 @@ pub const Hit = struct {
     right: ?*const fn (arg: usize) void = null,
     /// A slider: called with 0 to 1 while dragged, and with `done` at the end.
     slide: ?*const fn (arg: usize, to: f32, done: bool) void = null,
+    /// For a slider that is a ring around the middle: the radius of what's inside it.
+    ring: f32 = 0,
     arg: usize = 0,
 };
 
-const Area = struct { r: Rect, hit: Hit };
+const Area = struct {
+    r: Rect,
+    hit: Hit,
+
+    fn contains(a: Area, x: f32, y: f32) bool {
+        if (!a.r.contains(x, y)) return false;
+        if (a.hit.ring == 0) return true;
+        const far = std.math.hypot(x - a.r.x - a.r.w / 2, y - a.r.y - a.r.h / 2);
+        return far >= a.hit.ring and far <= a.r.w / 2;
+    }
+
+    /// What a slider says when it's held at `p`; `last` is what it said before.
+    fn at(a: Area, p: [2]f32, last: ?f32) f32 {
+        if (a.hit.ring == 0) return std.math.clamp((p[0] - a.r.x - KNOB) / (a.r.w - 2 * KNOB), 0, 1);
+
+        const to = canvas.turnOf(p[0] - a.r.x - a.r.w / 2, p[1] - a.r.y - a.r.h / 2);
+        // Past the top it stays at the end it came to.
+        const before = last orelse return to;
+        return if (@abs(to - before) < 0.5) to else @round(before);
+    }
+};
 
 pub const Options = struct {
     name: [*:0]const u8,
@@ -102,6 +124,7 @@ pub const Surface = struct {
     hovered: ?Hit = null,
     /// The slider being dragged, and where it is.
     dragged: ?Area = null,
+    dragged_to: ?f32 = null,
     input: ?[4]i32 = null,
 
     /// A layer-shell surface. `self` must stay where it is until `deinit`.
@@ -220,7 +243,7 @@ pub const Surface = struct {
     pub fn pointerMoved(self: *Surface, at: ?[2]f32) void {
         self.pointer = at;
         if (self.dragged) |d| {
-            if (at) |p| self.slide(d, p[0], false);
+            if (at) |p| self.slide(d, p, false);
             return;
         }
         self.findHovered();
@@ -230,7 +253,7 @@ pub const Surface = struct {
         var i = self.area_count;
         while (i > 0) {
             i -= 1;
-            if (self.areas[i].r.contains(p[0], p[1])) return self.areas[i];
+            if (self.areas[i].contains(p[0], p[1])) return self.areas[i];
         }
         return null;
     }
@@ -253,7 +276,7 @@ pub const Surface = struct {
         if (!down) {
             const d = self.dragged orelse return;
             self.dragged = null;
-            return self.slide(d, (self.pointer orelse return)[0], true);
+            return self.slide(d, self.pointer orelse return, true);
         }
 
         const a = self.areaAt(self.pointer orelse return) orelse return;
@@ -261,12 +284,15 @@ pub const Surface = struct {
             if (a.hit.right) |f| f(a.hit.arg);
         } else if (a.hit.slide != null) {
             self.dragged = a;
-            self.slide(a, self.pointer.?[0], false);
+            self.dragged_to = null;
+            self.slide(a, self.pointer.?, false);
         } else if (a.hit.click) |f| f(a.hit.arg);
     }
 
-    fn slide(_: *Surface, a: Area, x: f32, done: bool) void {
-        a.hit.slide.?(a.hit.arg, std.math.clamp((x - a.r.x - KNOB) / (a.r.w - 2 * KNOB), 0, 1), done);
+    fn slide(self: *Surface, a: Area, p: [2]f32, done: bool) void {
+        const to = a.at(p, self.dragged_to);
+        self.dragged_to = to;
+        a.hit.slide.?(a.hit.arg, to, done);
     }
 
     /// The middle of the part under the pointer.
@@ -332,6 +358,11 @@ pub const Pen = struct {
 
     pub fn image(p: Pen, pic: canvas.Picture, r: Rect, radius: f32) void {
         p.cv.image(pic, p.px(r), radius * p.s);
+    }
+
+    /// The first `share` of a circle around (cx, cy), clockwise from the top.
+    pub fn ring(p: Pen, cx: f32, cy: f32, radius: f32, w: f32, share: f32, col: Color) void {
+        p.cv.ring((p.x + cx) * p.s, (p.y + cy) * p.s, radius * p.s, w * p.s, share, col);
     }
 
     pub fn width(p: Pen, face: text.Face, size: f32, str: []const u8) f32 {
@@ -473,3 +504,13 @@ const layer_listener = wl.LayerSurfaceListener{ .configure = onConfigure, .close
 const frame_listener = wl.CallbackListener{ .done = onFrameDone };
 const buffer_listener = wl.BufferListener{ .release = onRelease };
 const frac_listener = wl.FractionalScaleListener{ .preferred_scale = onPreferredScale };
+
+test "a slider in a ring stops at its ends" {
+    const a: Area = .{ .r = .{ .x = 0, .y = 0, .w = 100, .h = 100 }, .hit = .{ .ring = 40 } };
+    try std.testing.expect(a.contains(50, 5) and !a.contains(50, 50) and !a.contains(2, 2));
+    try std.testing.expectApproxEqAbs(0.25, a.at(.{ 95, 50 }, null), 0.001);
+
+    // Dragged over the top, forwards and back.
+    try std.testing.expectEqual(1, a.at(.{ 60, 5 }, 0.95));
+    try std.testing.expectEqual(0, a.at(.{ 40, 5 }, 0.05));
+}

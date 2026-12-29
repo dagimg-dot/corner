@@ -10,24 +10,26 @@ const mpris = @import("services").mpris;
 const panels = @import("../panels.zig");
 
 const WIDTH: f32 = 292;
-const COVER: f32 = 172;
-const NAMES: f32 = COVER + 12;
-const SEEK: f32 = NAMES + 50;
 const EMPTY: f32 = 120;
 
-pub const panel: panels.Panel = .{ .w = WIDTH, .most = SEEK + 48 + 56, .height = height, .paint = paint, .closed = closed, .second = panels.draw };
+// The record: its cover, and around it the ring that says how far it is.
+const COVER: f32 = 164;
+const RING: f32 = 4;
+const AROUND: f32 = 8;
+const WHOLE: f32 = COVER + 2 * (AROUND + RING);
+const TOP: f32 = 8;
+const NAMES: f32 = TOP + WHOLE + 24;
+const BUTTONS: f32 = NAMES + 24 + 40;
+const HEIGHT: f32 = BUTTONS + 20;
 
-var cover: ?*pics.Pic = null;
-/// The address `cover` came from.
-var cover_of: [512]u8 = undefined;
-var cover_len: usize = 0;
-/// Where the slider is being dragged to, from 0 to 1.
+pub const panel: panels.Panel = .{ .w = WIDTH, .most = HEIGHT, .height = height, .paint = paint, .closed = closed, .second = panels.draw };
+
+var cover: pics.Held = .{};
+/// Where the ring is being dragged to, from 0 to 1.
 var seeking: ?f32 = null;
 
 fn closed() void {
-    pics.drop(cover);
-    cover = null;
-    cover_len = 0;
+    cover.forget();
     seeking = null;
 }
 
@@ -37,53 +39,46 @@ fn playing() ?*mpris.Player {
 }
 
 fn height() f32 {
-    const player = playing() orelse return EMPTY;
-    // Live streams have no length, so there's nothing to seek in.
-    return SEEK + 56 + @as(f32, if (player.length_us > 0) 48 else 0);
-}
-
-fn loadCover(art: []const u8, scale: f32) void {
-    if (std.mem.eql(u8, cover_of[0..cover_len], art)) return;
-    pics.drop(cover);
-    cover_len = @min(art.len, cover_of.len);
-    @memcpy(cover_of[0..cover_len], art[0..cover_len]);
-    cover = if (art.len == 0) null else pics.get(&.{art}, @intFromFloat(@round(WIDTH * scale)), @intFromFloat(@round(COVER * scale)), .cover);
+    return if (playing() == null) EMPTY else HEIGHT;
 }
 
 fn paint(p: Pen) void {
     const t = theme.now();
     const player = playing() orelse return p.writeMid(.text, 14, WIDTH / 2, EMPTY / 2, "Nothing is playing", t.muted);
 
-    loadCover(player.art.text(), p.s);
-    const square: Rect = .{ .x = 0, .y = 0, .w = WIDTH, .h = COVER };
-    if (if (cover) |pic| pic.picture() else null) |pic| p.image(pic, square, 5) else {
-        p.box(square, 5, t.raised);
-        p.icon(.music, 40, WIDTH / 2, COVER / 2, t.muted);
+    const mid = WIDTH / 2;
+    const cy = TOP + WHOLE / 2;
+    const disc: Rect = .{ .x = mid - COVER / 2, .y = cy - COVER / 2, .w = COVER, .h = COVER };
+    if (cover.follow(player.art.text(), @intFromFloat(@round(COVER * p.s)))) |pic| p.image(pic, disc, COVER / 2) else {
+        p.box(disc, COVER / 2, t.raised);
+        p.icon(.music, 44, mid, cy, t.muted);
     }
 
-    _ = p.writeFit(.semibold, 17, 8, NAMES + 10, WIDTH - 16, player.title.text(), t.on);
-    _ = p.writeFit(.text, 14, 8, NAMES + 32, WIDTH - 16, player.artist.text(), t.muted);
-
-    var y = SEEK;
+    const radius = (WHOLE - RING) / 2;
+    p.ring(mid, cy, radius, RING, 1, t.hover);
+    // Live streams have no length, so there's nothing to seek in.
     if (player.length_us > 0) {
         const length: f32 = @floatFromInt(@divFloor(player.length_us, 1000));
-        const at = seeking orelse @as(f32, @floatFromInt(@divFloor(player.positionUs(), 1000))) / length;
-        controls.slider(p, 8, y + 12, WIDTH - 16, at, seek, 0);
+        const at = seeking orelse player.share();
+        const r: Rect = .{ .x = mid - WHOLE / 2 - 8, .y = cy - WHOLE / 2 - 8, .w = WHOLE + 16, .h = WHOLE + 16 };
+        const over = p.hit(r, .{ .slide = seek, .ring = COVER / 2 });
+        p.ring(mid, cy, radius, RING, at, t.primary);
+        if (over or seeking != null) {
+            const turn = at * std.math.tau;
+            p.box(.{ .x = mid + radius * @sin(turn) - 7, .y = cy - radius * @cos(turn) - 7, .w = 14, .h = 14 }, 7, t.primary);
+        }
 
         var buf: [16]u8 = undefined;
-        _ = p.write(.text, 12, 8, y + 34, time(at * length / 1000, &buf), t.muted);
-        p.writeEnd(.text, 12, WIDTH - 8, y + 34, time(length / 1000, &buf), t.muted);
-        y += 48;
+        _ = p.write(.text, 12, 0, BUTTONS, time(at * length / 1000, &buf), t.muted);
+        p.writeEnd(.text, 12, WIDTH, BUTTONS, time(length / 1000, &buf), t.muted);
     }
 
-    const mid = WIDTH / 2;
-    const cy = y + 30;
-    controls.iconButton(p, .previous, 18, 36, mid - 56, cy, t.on, controls.previous, 0);
-    controls.iconButton(p, .next, 18, 36, mid + 56, cy, t.on, controls.next, 0);
-    const main: Rect = .{ .x = mid - 24, .y = cy - 24, .w = 48, .h = 48 };
-    const over = p.hit(main, .{ .click = controls.playPause });
-    p.box(main, 5, if (over) t.primary.mix(t.on, 0.15) else t.primary);
-    p.icon(if (player.status == .playing) .pause else .play, 22, mid, cy, t.on_primary);
+    p.writeMidFit(.semibold, 16, mid, NAMES, WIDTH, player.title.text(), t.on);
+    p.writeMidFit(.text, 13, mid, NAMES + 24, WIDTH, player.artist.text(), t.muted);
+
+    controls.iconButton(p, .previous, 20, 40, mid - 52, BUTTONS, t.on, controls.previous, 0);
+    controls.iconButton(p, if (player.status == .playing) .pause else .play, 28, 48, mid, BUTTONS, t.on, controls.playPause, 0);
+    controls.iconButton(p, .next, 20, 40, mid + 52, BUTTONS, t.on, controls.next, 0);
 }
 
 /// "3:07" or "1:02:03".

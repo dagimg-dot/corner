@@ -16,6 +16,8 @@ const Surface = surface.Surface;
 const Pen = surface.Pen;
 const Spring = @import("draw").spring.Spring;
 const theme = @import("draw").theme;
+const pics = @import("draw").pics;
+const loop = @import("platform").loop;
 const niri = @import("services").niri;
 const mpris = @import("services").mpris;
 const messages = @import("services").messages;
@@ -55,6 +57,9 @@ const ONE: f32 = ICON + 2 * PAD;
 /// Between the pieces on the left and in the middle.
 const SIDE_GAP: f32 = 4;
 const MUSIC_MAX: f32 = 260;
+/// The song's cover with the ring around it, and what's between that and its name.
+const RECORD: f32 = 20;
+const RECORD_GAP: f32 = 8;
 /// The battery with its tip, and with a bolt in the tip's place.
 const BATTERY: f32 = 30;
 const BATTERY_CHARGING: f32 = 37;
@@ -74,6 +79,16 @@ const VOLUME_STEP: f32 = 0.02;
 const SCROLL_STEP: f32 = 45;
 
 var bars: std.ArrayList(*Bar) = .empty;
+
+pub fn start() !void {
+    try loop.every(3, follow);
+}
+
+/// Moves the ring around the cover on, which nothing else tells us to.
+fn follow() void {
+    const player = mpris.current() orelse return;
+    if (player.status == .playing and player.length_us > 0 and config.now.has(.music)) draw();
+}
 
 /// Puts a bar on an output that has none yet.
 pub fn ensure(o: *globals.Output) void {
@@ -148,6 +163,8 @@ const Bar = struct {
     /// Where each button for the quick panel starts and ends.
     buttons: [4][2]f32 = undefined,
     button_count: usize = 0,
+    /// The song's cover, in the size this screen needs.
+    cover: pics.Held = .{},
 
     const view: surface.View = .{ .paint = paint, .step = step, .scroll = scroll, .closed = closed };
 
@@ -167,6 +184,7 @@ const Bar = struct {
     }
 
     fn destroy(self: *Bar) void {
+        self.cover.forget();
         self.on.deinit();
         gpa.destroy(self);
     }
@@ -309,7 +327,7 @@ const Bar = struct {
         var buf: [300]u8 = undefined;
         return switch (piece) {
             .clock => clockWidth(p),
-            .music => if (song(&buf)) |s| ONE + 6 + @min(p.width(.text, TEXT, s), MUSIC_MAX) else 0,
+            .music => if (song(&buf)) |s| 2 * PAD + RECORD + RECORD_GAP + @min(p.width(.text, TEXT, s), MUSIC_MAX) else 0,
             .workspaces => self.workspacesWidth(),
             .pinned => if (apps.pinned() != null) ONE else 0,
             .tray, .wifi => ONE,
@@ -333,9 +351,9 @@ const Bar = struct {
             },
             .music => {
                 self.item(p, x, w, .{ .click = opener(.music), .right = controls.playPause });
-                const playing = if (mpris.current()) |player| player.status == .playing else false;
-                p.icon(if (playing) .music else .pause, ICON, middle, MID, t.primary);
-                _ = p.writeFit(.text, TEXT, x + PAD + ICON + 6, MID, MUSIC_MAX, song(&buf) orelse "", t.on);
+                const player = mpris.current() orelse return;
+                paintRecord(p, x + PAD, player, &self.cover);
+                _ = p.writeFit(.text, TEXT, x + PAD + RECORD + RECORD_GAP, MID, MUSIC_MAX, song(&buf) orelse "", if (player.status == .playing) t.on else t.muted);
             },
             .workspaces => self.paintWorkspaces(p, x),
             .pinned => {
@@ -490,6 +508,28 @@ fn song(buf: []u8) ?[]const u8 {
     if (player.status == .stopped or player.title.len == 0) return null;
     if (player.artist.len == 0) return player.title.text();
     return std.fmt.bufPrint(buf, "{s} – {s}", .{ player.title.text(), player.artist.text() }) catch player.title.text();
+}
+
+/// The song's cover in a circle, with how far it is around it. Paused, it dims
+/// under the sign for that.
+fn paintRecord(p: Pen, x: f32, player: *const mpris.Player, cover: *pics.Held) void {
+    const t = theme.now();
+    const cx = p.snap(x + RECORD / 2);
+    const cy = p.snap(MID);
+    const paused = player.status != .playing;
+    const side = RECORD - 5;
+    const disc: Rect = .{ .x = cx - side / 2, .y = cy - side / 2, .w = side, .h = side };
+
+    const pic = cover.follow(player.art.text(), @intFromFloat(@round(side * p.s)));
+    const fade = p.cv.fade;
+    if (paused) p.cv.fade = fade * 0.35;
+    if (pic) |px| p.image(px, disc, side / 2) else p.box(disc, side / 2, t.hover);
+    p.cv.fade = fade;
+    if (paused) p.icon(.pause, 11, cx, cy, t.on) else if (pic == null) p.icon(.music, 10, cx, cy, t.primary);
+
+    const radius = (RECORD - 1.75) / 2;
+    p.ring(cx, cy, radius, 1.75, 1, t.hover);
+    p.ring(cx, cy, radius, 1.75, player.share(), if (paused) t.muted else t.primary);
 }
 
 /// How full the battery is: a number on a body that fills up, in two strengths of one colour.

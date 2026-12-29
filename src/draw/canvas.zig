@@ -131,6 +131,29 @@ pub const Canvas = struct {
         self.roundRect(r, .{ rad, rad, rad, rad }, col);
     }
 
+    /// The first `share` (0 to 1) of a circle, clockwise from the top, with round
+    /// ends. `radius` is that of the middle of the line, `w` its width.
+    pub fn ring(self: *Canvas, cx: f32, cy: f32, radius: f32, w: f32, share: f32, col: Color) void {
+        const out = radius + w / 2;
+        const s = self.span(cx - out, cy - out, cx + out, cy + out) orelse return;
+        if (share <= 0) return;
+        const turn = @min(share, 1) * std.math.tau;
+        const end = [2]f32{ radius * @sin(turn), -radius * @cos(turn) };
+
+        for (s[1]..s[3]) |y| {
+            const py = @as(f32, @floatFromInt(y)) + 0.5 - cy;
+            for (s[0]..s[2]) |x| {
+                const px = @as(f32, @floatFromInt(x)) + 0.5 - cx;
+                var d = @abs(std.math.hypot(px, py) - radius);
+                if (d > w / 2 + 0.5) continue;
+                if (share < 1 and turnOf(px, py) * std.math.tau > turn)
+                    d = @min(std.math.hypot(px, py + radius), std.math.hypot(px - end[0], py - end[1]));
+                const cov = std.math.clamp(0.5 + w / 2 - d, 0, 1);
+                if (cov > 0) self.blend(y * self.w + x, col, cov);
+            }
+        }
+    }
+
     /// Source-over of a premultiplied pixel at `cov` coverage onto pixel `i`.
     inline fn over(self: *Canvas, i: usize, src: [4]f32, cov: f32) void {
         const k = cov * self.fade;
@@ -233,6 +256,12 @@ pub const Picture = struct {
     }
 };
 
+/// How far around a circle (x, y) is from its middle: 0 at the top, 0.25 at the right.
+pub fn turnOf(x: f32, y: f32) f32 {
+    const turn = std.math.atan2(x, -y) / std.math.tau;
+    return if (turn < 0) turn + 1 else turn;
+}
+
 /// Signed distance from (px, py) to a box of half-size hw × hh with corner
 /// radius r, centered on the origin (negative inside).
 pub fn sdBox(px: f32, py: f32, hw: f32, hh: f32, r: f32) f32 {
@@ -249,6 +278,23 @@ test "a filled box covers its inside fully and its outside not at all" {
     cv.fillRect(.{ .x = 4, .y = 4, .w = 8, .h = 8 }, 0, Color.hex(0xffffff));
     try std.testing.expectEqual(@as(u32, 0xffffffff), buf[8 * 16 + 8]);
     try std.testing.expectEqual(@as(u32, 0), buf[1 * 16 + 1]);
+}
+
+test "a ring goes clockwise from the top and stops where it should" {
+    const at = struct {
+        fn at(px: []const u32, x: usize, y: usize) u32 {
+            return px[y * 41 + x] >> 24;
+        }
+    }.at;
+    var buf: [41 * 41]u32 = @splat(0);
+    var cv = Canvas.init(&buf, 41, 41);
+    cv.ring(20.5, 20.5, 16, 4, 0.5, Color.hex(0xffffff));
+    for ([_][2]usize{ .{ 20, 4 }, .{ 36, 20 }, .{ 20, 36 } }) |p| try std.testing.expectEqual(255, at(&buf, p[0], p[1]));
+    for ([_][2]usize{ .{ 4, 20 }, .{ 20, 20 }, .{ 9, 9 } }) |p| try std.testing.expectEqual(0, at(&buf, p[0], p[1]));
+
+    cv.ring(20.5, 20.5, 16, 4, 1, Color.hex(0xffffff));
+    try std.testing.expectEqual(255, at(&buf, 4, 20));
+    try std.testing.expectApproxEqAbs(0.75, turnOf(-3, 0), 0.001);
 }
 
 test "a wide rounded box is solid inside, with its corners cut" {
