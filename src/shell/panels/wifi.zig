@@ -34,6 +34,8 @@ var asking: []const u8 = "";
 var password: [LONGEST]u8 = undefined;
 var typed: usize = 0;
 
+var plugs: rows.Plugs = .{};
+
 /// The code was asked for, and how far it has opened.
 var sharing = false;
 var open: Spring = .amount;
@@ -54,6 +56,7 @@ fn refresh() void {
 fn left() void {
     forget();
     sharing = false;
+    plugs = .{};
     open.jump(0);
     network.unshare();
     check.forget();
@@ -63,7 +66,8 @@ fn step(dt: f32) bool {
     const moving = open.step(dt);
     // Closed again: the code goes.
     if (!moving and open.x == 0 and !sharing) network.unshare();
-    return moving;
+    const plugging = plugs.step(dt);
+    return moving or plugging;
 }
 
 /// Wipes the password that was being typed.
@@ -140,8 +144,8 @@ fn paint(p: Pen, w: f32) void {
             .text = n.name,
             .detail = if (joining) "Connecting…" else if (failed) network.problem else if (n.saved.len > 0 and !n.used) "Saved" else "",
             .failed = failed and !joining,
-            .button = if (n.used) .{ "Disconnect", leave } else null,
-            .mark = if (n.locked and n.saved.len == 0) .lock else null,
+            .plug = .{ .of = &plugs, .in = n.used, .busy = joining, .out = leave },
+            .mark = if (n.locked and n.saved.len == 0 and !n.used) .lock else null,
             .click = if (n.used) null else clicked,
             .arg = i,
         });

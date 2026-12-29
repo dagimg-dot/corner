@@ -86,6 +86,8 @@ pub const Icon = enum {
     phone,
     photo,
     plug,
+    plug_in,
+    plug_out,
     play,
     plus,
     power,
@@ -288,6 +290,19 @@ const drawings: std.enums.EnumArray(Icon, []const Part) = .init(.{
     },
     .play = &.{
         .{ .body, .{ .path = "M6.75 5.55C6.75 4 8.45 3.05 9.75 3.9L19.4 10.35C20.6 11.15 20.6 12.85 19.4 13.65L9.75 20.1C8.45 20.95 6.75 20 6.75 18.45Z" } },
+    },
+    // A plug and its socket, together and apart.
+    .plug_in = &.{
+        .{ .faint_body, .{ .path = "M9.74 8.04L15.96 14.26L17.16 13.06A4.4 4.4 0 0 0 10.94 6.84Z" } },
+        .{ .faint_line, .{ .path = "M17.37 6.63L19.07 4.93" } },
+        .{ .body, .{ .path = "M8.04 9.74L14.26 15.96L13.06 17.16A4.4 4.4 0 0 1 6.84 10.94Z" } },
+        .{ .line, .{ .path = "M6.63 17.37L4.93 19.07" } },
+    },
+    .plug_out = &.{
+        .{ .faint_body, .{ .path = "M11.43 6.34L17.66 12.57L18.86 11.36A4.4 4.4 0 0 0 12.64 5.14Z" } },
+        .{ .faint_line, .{ .path = "M19.07 4.93L20.77 3.23" } },
+        .{ .body, .{ .path = "M6.34 11.43L12.57 17.66L11.36 18.86A4.4 4.4 0 0 1 5.14 12.64Z" } },
+        .{ .line, .{ .path = "M4.93 19.07L3.23 20.77M8.18 12.99L9.88 11.29M11.01 15.82L12.71 14.12" } },
     },
     .plug = &.{
         // Solid in both styles, as the bolt it stands in for.

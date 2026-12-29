@@ -20,6 +20,7 @@ The details:
 - **Battery**: the last 24 hours, power, health, cycles and temperature, from UPower. Where UPower supports it, charging can stop at 80%, with a one-time charge to 100%.
 - **Wi-Fi**: how long the router and the internet take to answer and, in one sentence, which of them is in the way. It pings the router and 1.1.1.1 (or 9.9.9.9), only while the page shows. A guest can join with a QR code; the password goes from NetworkManager to `qrencode` and is never written down.
 - **Bluetooth**: for Nothing and CMF earbuds also the battery of each bud and the case, noise control and low delay (`services/earbuds.zig`), connected only while the page shows.
+- In both lists the plug at the end of a row connects or disconnects: in when connected, and under the pointer it shows what a click does.
 - **Sound**: volume, mute and output of each app, and which app uses the microphone.
 
 Messages pop up at the top right in the colour of their app, one card per person; more than three from one app lie in a stack. In the list behind the bell each app has a stack that a click opens. What is thrown away flies into the bin. The list is still there after the shell restarts and gone after logout; it's never written to a disk. The shell follows the system's light or dark setting.

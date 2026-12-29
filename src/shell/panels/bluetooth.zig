@@ -20,6 +20,7 @@ var shows: [6]Spring = @splat(.amount);
 /// Which words are lit, on their way from one to another.
 var mode_at: Spring = .amount;
 var strength_at: Spring = .amount;
+var plugs: rows.Plugs = .{};
 /// What they last answered, so it can still be read while it folds away.
 var said: earbuds.State = .{};
 /// The address of the row all that is under.
@@ -53,6 +54,7 @@ fn refresh() void {
 fn left() void {
     earbuds.close();
     for (&shows) |*s| s.jump(0);
+    plugs = .{};
     said = .{};
     adapts = false;
 }
@@ -86,6 +88,7 @@ fn light(at: *Spring, line: Line, i: usize) void {
 
 fn step(dt: f32) bool {
     var moving = mode_at.step(dt);
+    if (plugs.step(dt)) moving = true;
     if (strength_at.step(dt)) moving = true;
     for (&shows) |*s| if (s.step(dt)) {
         moving = true;
@@ -139,7 +142,8 @@ fn paint(p: Pen, w: f32) void {
             .text = d.name,
             .detail = if (busy) (if (d.connected) "Disconnecting…" else "Connecting…") else if (failed) "Not reachable" else if (d.connected) connected else if (d.paired) "" else "New",
             .failed = failed and !busy,
-            .click = clicked,
+            .plug = .{ .of = &plugs, .in = d.connected, .busy = busy, .out = clicked },
+            .click = if (d.connected) null else clicked,
             .arg = i,
         });
         if (theirs) {
