@@ -1,6 +1,6 @@
 //! Text through FreeType: faces loaded once, glyphs rendered to masks and
-//! cached by (face, pixel size, codepoint). No shaping: glyphs advance one
-//! after another, which is right for Latin and Ethiopic.
+//! cached by (face, pixel size, codepoint, quarter of a pixel). No shaping:
+//! glyphs advance one after another, which is right for Latin and Ethiopic.
 const std = @import("std");
 const ft = @import("ft");
 const canvas = @import("canvas.zig");
@@ -24,8 +24,10 @@ const paths = [_][*:0]const u8{
     "/usr/share/fonts/noto/NotoColorEmoji.ttf",
 };
 
+/// A letter is drawn at the nearest quarter of a pixel, which keeps small text evenly spaced.
+const STEPS = 4;
+
 const LOAD_NO_HINTING: i32 = 1 << 1;
-const LOAD_RENDER: i32 = 1 << 2;
 const LOAD_COLOR: i32 = 1 << 20;
 
 const Glyph = struct {
@@ -72,34 +74,37 @@ pub const Fonts = struct {
         return self;
     }
 
-    fn keyOf(face: Face, px: f32, cp: u21) u64 {
+    fn keyOf(face: Face, px: f32, cp: u21, step: u2) u64 {
         const size26: u32 = @intFromFloat(@round(px * 64));
-        return (@as(u64, @backingInt(face)) << 56) | (@as(u64, size26) << 24) | cp;
+        return (@as(u64, @backingInt(face)) << 56) | (@as(u64, size26) << 24) | (@as(u64, step) << 21) | cp;
     }
 
-    fn glyph(self: *Fonts, face: Face, px: f32, cp: u21) Glyph {
-        const key = keyOf(face, px, cp);
+    /// `step` quarters of a pixel to the right.
+    fn glyph(self: *Fonts, face: Face, px: f32, cp: u21, step: u2) Glyph {
+        const key = keyOf(face, px, cp, step);
         if (self.cache.get(key)) |g| return g;
 
         // A letter no font has is a blank of no width, not a box.
         const g = for ([_]Face{ face, .ethiopic, .emoji }) |f| {
             const idx = ft.FT_Get_Char_Index(self.faces[@backingInt(f)], cp);
-            if (idx != 0) break self.render(f, px, idx) catch Glyph{};
+            if (idx != 0) break self.render(f, px, idx, step) catch Glyph{};
         } else Glyph{};
         self.cache.put(self.arena.allocator(), key, g) catch {};
         return g;
     }
 
-    fn render(self: *Fonts, face: Face, px: f32, idx: c_uint) !Glyph {
+    fn render(self: *Fonts, face: Face, px: f32, idx: c_uint, step: u2) !Glyph {
         const f = self.faces[@backingInt(face)];
         const alloc = self.arena.allocator();
         // The emoji are pictures of one size, shrunk to fit.
         if (face == .emoji) {
             _ = ft.FT_Select_Size(f, 0);
         } else _ = ft.FT_Set_Char_Size(f, 0, @intFromFloat(@round(px * 64)), 72, 72);
-        if (ft.FT_Load_Glyph(f, idx, LOAD_RENDER | LOAD_NO_HINTING | LOAD_COLOR) != 0) return error.Glyph;
+        if (ft.FT_Load_Glyph(f, idx, LOAD_NO_HINTING | LOAD_COLOR) != 0) return error.Glyph;
 
         const slot = f.*.glyph;
+        ft.FT_Outline_Translate(&slot.*.outline, @as(ft.FT_Pos, step) * (64 / STEPS), 0);
+        if (ft.FT_Render_Glyph(slot, ft.FT_RENDER_MODE_NORMAL) != 0) return error.Glyph;
         const bm = slot.*.bitmap;
         const pitch: usize = @abs(bm.pitch);
         const adv = @as(f32, @floatFromInt(slot.*.advance.x)) / 64;
@@ -126,7 +131,7 @@ pub const Fonts = struct {
 
     /// The advance of a codepoint, digits all as wide as '0' when `tabular`.
     fn advance(self: *Fonts, face: Face, px: f32, cp: u21, tabular: bool) f32 {
-        return self.glyph(face, px, if (tabular and cp >= '0' and cp <= '9') '0' else cp).advance;
+        return self.glyph(face, px, if (tabular and cp >= '0' and cp <= '9') '0' else cp, 0).advance;
     }
 
     pub fn width(self: *Fonts, face: Face, px: f32, s: []const u8, tabular: bool) f32 {
@@ -138,15 +143,17 @@ pub const Fonts = struct {
 
     /// Draws `s` from `x`, its capitals vertically centered on `cy`; returns the end x.
     pub fn drawMid(self: *Fonts, cv: *canvas.Canvas, face: Face, px: f32, x: f32, cy: f32, s: []const u8, col: canvas.Color, tabular: bool) f32 {
-        const cap: f32 = @floatFromInt(self.glyph(face, px, 'H').top);
+        const cap: f32 = @floatFromInt(self.glyph(face, px, 'H', 0).top);
         const base: i32 = @intFromFloat(@round(cy + cap / 2));
         var pen = x;
         var it = (std.unicode.Utf8View.init(s) catch return x).iterator();
         while (it.nextCodepoint()) |cp| {
             const adv = self.advance(face, px, cp, tabular);
-            const g = self.glyph(face, px, cp);
             // A tabular digit sits centered in the '0'-wide cell.
-            const gx = @as(i32, @intFromFloat(@round(pen + (adv - g.advance) / 2))) + g.left;
+            const from = pen + (adv - self.advance(face, px, cp, false)) / 2;
+            const at: i32 = @intFromFloat(@round(from * STEPS));
+            const g = self.glyph(face, px, cp, @intCast(@mod(at, STEPS)));
+            const gx = @divFloor(at, STEPS) + g.left;
             if (g.colors.len > 0) {
                 const r: canvas.Rect = .{ .x = @floatFromInt(gx), .y = @floatFromInt(base - g.top), .w = @floatFromInt(g.w), .h = @floatFromInt(g.h) };
                 cv.image(.{ .w = g.w, .h = g.h, .px = g.colors }, r, 0);
@@ -159,7 +166,7 @@ pub const Fonts = struct {
     /// Draws an icon `px` wide from `x`, its square centered on `cy`.
     pub fn icon(self: *Fonts, cv: *canvas.Canvas, which: Icon, px: f32, x: f32, cy: f32, col: canvas.Color) void {
         const alloc = self.arena.allocator();
-        const key = keyOf(.icons, px, @backingInt(which));
+        const key = keyOf(.icons, px, @backingInt(which), 0);
         const bits = if (self.cache.get(key)) |g| g.bits else drawn: {
             const bits = icons.draw(alloc, which, px) catch return;
             self.cache.put(alloc, key, .{ .bits = bits }) catch {};
