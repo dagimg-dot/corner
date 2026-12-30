@@ -121,6 +121,8 @@ pub fn middleOf(kind: panels.Kind, o: *globals.Output) ?f32 {
     const at = switch (kind) {
         inline else => |k| b.on.middleOf(opener(k)),
     };
+    if (at == null and kind == .music) return b.no_song;
+
     return b.buttonMiddle(at orelse return null);
 }
 
@@ -153,6 +155,8 @@ pub fn stayAwake(on: bool) void {
 const Bar = struct {
     on: Surface,
     ws_w: [MAX_WS]Spring = @splat(.at(WS)),
+    /// Where the music piece would stand while there is no song to show.
+    no_song: ?f32 = null,
     /// Scroll distance not yet turned into volume steps.
     scrolled: f32 = 0,
     /// How far the bell has turned into the bubble that counts new messages,
@@ -255,6 +259,7 @@ const Bar = struct {
         const right = self.measure(p, config.now.right, 0);
 
         self.button_count = 0;
+        self.no_song = null;
         self.paintSide(p, &left, EDGE);
         self.paintSide(p, &right, all - RIGHT - right.total);
         // In the middle, unless a long side needs the room.
@@ -289,13 +294,18 @@ const Bar = struct {
     fn paintSide(self: *Bar, p: Pen, side: *const Side, from: f32) void {
         var x = from;
         var last: ?Piece = null;
-        for (side.pieces, 0..) |piece, i| if (side.w[i] > 0) {
+        for (side.pieces, 0..) |piece, i| {
+            if (side.w[i] == 0) {
+                if (piece == .music) self.no_song = x;
+                continue;
+            }
+
             if (last) |l| x += gapBetween(l, piece, side.gap);
             if (opensQuick(piece) and (last == null or !opensQuick(last.?))) self.paintButton(p, side, i, x);
             self.paintPiece(p, piece, x, side.w[i]);
             x += side.w[i];
             last = piece;
-        };
+        }
     }
 
     /// The one button under the pieces that open the quick panel: those from
