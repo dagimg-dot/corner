@@ -91,6 +91,8 @@ const Stack = struct {
     app: []const u8,
     open: bool = false,
     y: Spring = move,
+    /// Where its last card ends.
+    end: f32 = 0,
     /// How much of the line over it shows.
     title: Spring = .amount,
     placed: bool = false,
@@ -113,6 +115,9 @@ var fresh = true;
 /// The whole list was thrown away: the panel closes once the last card is in the bin.
 var clearing = false;
 var place: controls.Scroll = .{};
+/// The app whose stack was opened, while the list glides there.
+var toward: ?[]const u8 = null;
+var glide: Spring = move;
 
 fn opened(_: panels.Kind) void {
     forget();
@@ -135,12 +140,14 @@ fn forget() void {
     stacks.clearRetainingCapacity();
     lid.jump(0);
     gulp.jump(0);
+    toward = null;
     fresh = true;
     clearing = false;
 }
 
 fn scroll(amount: f32) void {
     place.by(amount);
+    toward = null; // the person decides
 }
 
 // ---- where everything belongs ----
@@ -275,6 +282,7 @@ fn layout(list: []const *Message, scale: f32) void {
             at += 1;
         };
         if (!open) y += front + cards.peek(n - 1) + GAP;
+        s.end = y - GAP;
     }
 
     if (list.len > 0) {
@@ -285,6 +293,13 @@ fn layout(list: []const *Message, scale: f32) void {
         // Not before the last one is in and the lid is down.
         tall.target = EMPTY;
         empty.target = 1;
+    }
+
+    // Just far enough to see all of the opened stack, but never past its top.
+    if (toward) |app| {
+        const s = stackOf(app).?;
+        const room = @min(tall.target, panel.most - HEADER);
+        glide.target = @min(@max(place.y, s.end - room), s.y.target);
     }
 }
 
@@ -314,6 +329,10 @@ fn step(dt: f32) bool {
     if (empty.step(dt)) moving = true;
     if (lid.step(dt)) moving = true;
     if (gulp.step(dt)) moving = true;
+    if (toward != null) {
+        if (glide.step(dt)) moving = true else toward = null;
+        place.y = glide.x;
+    }
     for (stacks.items) |*s| for ([_]*Spring{ &s.y, &s.title }) |v| {
         if (v.step(dt)) moving = true;
     };
@@ -515,6 +534,9 @@ fn click(id: usize) void {
     const m = messages.byId(id) orelse return;
     if (closedStack(m)) |s| {
         s.open = true;
+        toward = s.app;
+        glide.jump(place.y);
+        sync(messages.list.items, panels.scale()); // says how far
         return panels.draw();
     }
     messages.open(m);
@@ -652,4 +674,70 @@ test "a cleared list closes as it is, unless a new message comes" {
 
     sync(&.{&b}, 1);
     try std.testing.expect(!clearing);
+}
+
+test "the list glides to a stack that was opened, a long one only up to its top" {
+    text.fonts = try .init(std.heap.c_allocator);
+    const all = &messages.list;
+    defer all.clearAndFree(gpa);
+    var late: Message = .{ .arena = undefined, .id = 99, .app = "Late", .title = "Sara" };
+    defer cards.forget(&late);
+    var m: [24]Message = undefined;
+    for (&m, 0..) |*each, i| {
+        // Eight on their own, a stack of three, and one of thirteen.
+        const app = if (i < 8) ([_][]const u8{ "a", "b", "c", "d", "e", "f", "g", "h" })[i] else if (i < 11) "Chat" else "Mail";
+        each.* = .{ .arena = undefined, .id = @intCast(i + 1), .app = app, .title = "Abel" };
+        try all.append(gpa, each);
+    }
+    defer for (&m) |*each| cards.forget(each);
+    defer place = .{};
+    defer forget();
+    sync(all.items, 1);
+    const room = panel.most - HEADER;
+
+    click(m[8].id);
+    while (step(0.01)) {}
+    const chat = stackOf("Chat").?;
+    try std.testing.expectEqual(chat.end - room, place.y);
+    try std.testing.expect(place.y > 0 and place.y < chat.y.x);
+
+    // In sight already: it stays where it is.
+    const was = place.y;
+    chat.open = false;
+    click(m[8].id);
+    while (step(0.01)) {}
+    try std.testing.expectEqual(was, place.y);
+
+    click(m[11].id);
+    while (step(0.01)) {}
+    try std.testing.expectEqual(stackOf("Mail").?.y.x, place.y);
+
+    // Scrolling by hand on the way there stops it.
+    place = .{ .most = 1000 };
+    chat.open = false;
+    click(m[8].id);
+    for (0..10) |_| _ = step(0.01);
+    scroll(-5);
+    const at = place.y;
+    try std.testing.expect(at > 0);
+    while (step(0.01)) {}
+    try std.testing.expectEqual(at, place.y);
+
+    // So does leaving: the next time the list is at its top.
+    chat.open = false;
+    click(m[8].id);
+    _ = step(0.01);
+    closed();
+    opened(.notes);
+    sync(all.items, 1);
+    while (step(0.01)) {}
+    try std.testing.expectEqual(0, place.y);
+
+    // A message that comes on the way there moves the stack: all of it still shows.
+    click(m[8].id);
+    for (0..10) |_| _ = step(0.01);
+    try all.insert(gpa, 0, &late);
+    sync(all.items, 1);
+    while (step(0.01)) {}
+    try std.testing.expectEqual(stackOf("Chat").?.end - room, place.y);
 }
