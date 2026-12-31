@@ -39,8 +39,6 @@ var asking_buf: [64]u8 = undefined;
 var asking: []const u8 = "";
 var password: [LONGEST]u8 = undefined;
 var typed: usize = 0;
-/// The mark was moving in the last frame.
-var looking = false;
 /// The question is scrolled into view when it opens: how far that is, and was
 /// when it was last drawn.
 var bring: Spring = .amount;
@@ -85,10 +83,8 @@ fn step(dt: f32) bool {
     // Closed again: the code goes.
     if (!moving and open.x == 0 and !sharing) network.unshare();
     const plugging = plugs.step(dt);
-    // Drawn once more when it ends, for the other words.
-    const looked = looking;
-    looking = network.looking() and logo.look(dt);
-    return moving or drawing or scrolling or plugging or looking or looked;
+    const looking = network.looking() and logo.look(dt);
+    return moving or drawing or scrolling or plugging or looking;
 }
 
 /// Wipes the password that was being typed.

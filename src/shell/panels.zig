@@ -177,6 +177,10 @@ fn open(kind: Kind, output: *globals.Output, under: ?f32) void {
 
 fn newSurface(output: *globals.Output, from: f32, to: f32, tall: f32) bool {
     if (behind) surfaces[front].deinit() else if (now != null) {
+        // It stands still from here on: `now` is about the new one.
+        surfaces[front].moving = false;
+        surfaces[front].dirty = false;
+
         front = 1 - front;
         behind = true;
     }

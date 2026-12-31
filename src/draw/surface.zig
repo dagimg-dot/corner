@@ -238,8 +238,11 @@ pub const Surface = struct {
         // The first frame of a movement has nothing to measure from.
         const dt: f32 = if (!self.moving) 0.008 else @as(f32, @floatFromInt(ms -% self.last_frame_ms)) / 1000;
         self.last_frame_ms = ms;
+
+        const before = self.moving;
         self.moving = self.view.step(self, std.math.clamp(dt, 0.001, 1.0 / 30.0));
-        if (self.moving or self.dirty) self.draw();
+        // `before`: the step that arrives moved it too.
+        if (before or self.moving or self.dirty) self.draw();
     }
 
     // ---- pointer ----
@@ -532,6 +535,23 @@ test "a slider in a ring stops at its ends" {
     // Dragged over the top, forwards and back.
     try std.testing.expectEqual(1, a.at(.{ 60, 5 }, 0.95));
     try std.testing.expectEqual(0, a.at(.{ 40, 5 }, 0.05));
+}
+
+test "a movement's last step is drawn too, and then nothing more" {
+    const view: View = .{ .paint = undefined, .closed = undefined, .step = struct {
+        var left: u32 = 2;
+        fn step(_: *Surface, _: f32) bool {
+            left -|= 1;
+            return left > 0;
+        }
+    }.step };
+    // A frame that's still waiting: `draw` only says that it wants another.
+    var s: Surface = .{ .view = &view, .output = undefined, .proxy = undefined, .w = 1, .h = 1, .frame_cb = @ptrFromInt(8) };
+    for ([_]bool{ true, true, false }) |drawn| {
+        s.dirty = false;
+        s.onFrame(0);
+        try std.testing.expectEqual(drawn, s.dirty);
+    }
 }
 
 test "what lies below is measured against the clip that's asked for" {
