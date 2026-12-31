@@ -1,4 +1,5 @@
 //! Wayland, the bus, programs, the loop: what everything stands on.
+pub const Aside = @import("aside.zig").Aside;
 pub const c = @import("c.zig");
 pub const config = @import("config.zig");
 pub const dbus = @import("dbus.zig");

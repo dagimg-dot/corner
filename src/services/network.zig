@@ -1,6 +1,7 @@
 //! Wi-Fi: how strong it is, which networks there are, joining and leaving.
 //! NetworkManager does the work, asked through nmcli.
 const std = @import("std");
+const Aside = @import("platform").Aside;
 const c = @import("platform").c;
 const loop = @import("platform").loop;
 const job = @import("platform").job;
@@ -73,14 +74,22 @@ var arena: std.heap.ArenaAllocator = .init(gpa);
 var name_buf: [64]u8 = undefined;
 
 pub fn start() !void {
-    look();
+    gotSignal(readSignal({}));
     try loop.every(3, look);
 }
 
 fn look() void {
+    Aside(void, ?f32, readSignal, gotSignal).ask({});
+}
+
+fn readSignal(_: void) ?f32 {
     var buf: [512]u8 = undefined;
+    return parseSignal(c.readSmall("/proc/net/wireless", &buf) orelse return null);
+}
+
+fn gotSignal(now: ?f32) void {
     const before = signal;
-    signal = if (c.readSmall("/proc/net/wireless", &buf)) |all| parseSignal(all) else null;
+    signal = now;
     if (signal != before) changed();
 }
 

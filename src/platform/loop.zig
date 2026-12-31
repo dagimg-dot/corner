@@ -1,5 +1,6 @@
 //! The event loop. A part of the program says once what it waits for: a file
-//! descriptor, or a time. Everything runs on this one thread.
+//! descriptor, or a time. Everything runs on this one thread, but for slow files:
+//! see aside.zig.
 const std = @import("std");
 const c = @import("c.zig");
 const wl = @import("wl.zig");

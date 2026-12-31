@@ -1,6 +1,7 @@
 //! The battery, how busy the machine is, and the screen's brightness, from the
 //! kernel's files.
 const std = @import("std");
+const Aside = @import("platform").Aside;
 const c = @import("platform").c;
 const loop = @import("platform").loop;
 const job = @import("platform").job;
@@ -11,14 +12,27 @@ pub var load: Load = .{};
 pub var changed: *const fn () void = loop.nothing;
 
 pub fn start() !void {
-    look();
+    got(.read(load));
     try loop.every(3, look);
 }
 
+const Reading = struct {
+    battery: Battery,
+    load: Load,
+
+    fn read(before: Load) Reading {
+        return .{ .battery = .read(), .load = before.read() };
+    }
+};
+
 fn look() void {
+    Aside(Load, Reading, Reading.read, got).ask(load);
+}
+
+fn got(now: Reading) void {
     const before = .{ battery, load.cpu, load.memory };
-    battery = .read();
-    load = load.read();
+    battery = now.battery;
+    load = now.load;
     if (!std.meta.eql(before, .{ battery, load.cpu, load.memory })) changed();
 }
 

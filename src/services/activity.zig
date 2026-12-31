@@ -1,6 +1,7 @@
 //! What the machine is doing right now: each core, the network, the disk, the
 //! fans and the power. Reads only between `open` and `close`.
 const std = @import("std");
+const Aside = @import("platform").Aside;
 const c = @import("platform").c;
 const loop = @import("platform").loop;
 
@@ -67,14 +68,26 @@ fn tick(ms: i64) i64 {
     const at = next orelse return loop.NEVER;
     if (ms < at) return at - ms;
 
-    look();
+    Aside(Sensors, Reading, Reading.read, got).ask(sensors);
     next = ms + EVERY;
-    tell();
     return EVERY;
 }
 
-fn look() void {
-    const now: Counters = .read();
+const Reading = struct {
+    counters: Counters,
+    fans: ?f32,
+    watts: ?f32,
+
+    fn read(from: Sensors) Reading {
+        return .{ .counters = .read(), .fans = from.fans(), .watts = from.power() };
+    }
+};
+
+fn got(reading: Reading) void {
+    const now = reading.counters;
+    // Asked for before the panel closed, or closed and opened again.
+    if (next == null or now.ms < before.ms) return;
+
     const seconds = @as(f32, @floatFromInt(@max(now.ms - before.ms, 1))) / 1000;
 
     var part: u64 = 0;
@@ -91,11 +104,12 @@ fn look() void {
     std.mem.copyForwards(Flow, network[0 .. HISTORY - 1], network[1..]);
     network[HISTORY - 1] = now.network.since(before.network, seconds);
     disk = now.disk.since(before.disk, seconds);
-    fans = sensors.fans();
-    watts = sensors.power();
+    fans = reading.fans;
+    watts = reading.watts;
 
     before = now;
     known = true;
+    tell();
 }
 
 fn share(part: u64, whole: u64) f32 {
