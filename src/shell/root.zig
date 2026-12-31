@@ -33,6 +33,7 @@ const power = @import("power.zig");
 const popups = @import("messages/popups.zig");
 const wallpaper = @import("wallpaper.zig");
 const curtain = @import("curtain.zig");
+const share = @import("share.zig");
 pub const remote = @import("remote.zig");
 
 test {
@@ -93,6 +94,7 @@ pub fn run() !void {
 
     try globals.connect();
     welcome(); // needs a screen
+    share.update();
     try loop.run();
 }
 
@@ -138,6 +140,7 @@ fn configChanged() void {
         custom.apply();
         themeChanged();
         apps.update();
+        share.update();
     }
     tellMistake();
 }

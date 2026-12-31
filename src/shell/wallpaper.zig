@@ -11,6 +11,7 @@ const state = @import("platform").state;
 const canvas = @import("draw").canvas;
 const theme = @import("draw").theme;
 const logo = @import("ui").logo;
+const share = @import("share.zig");
 
 const gpa = std.heap.c_allocator;
 const log = std.log.scoped(.wallpaper);
@@ -101,6 +102,7 @@ fn settle(s: *Sheet, good: bool) void {
     var key: [48]u8 = undefined;
     state.set(keyOf(s.output, &key), path);
     state.set("wallpaper", path);
+    share.update();
 }
 
 fn keyOf(o: *const globals.Output, buf: *[48]u8) []const u8 {
