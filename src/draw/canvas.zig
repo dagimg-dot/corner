@@ -25,6 +25,11 @@ pub const Color = struct {
         return 0xff000000 | (r << 16) | (g << 8) | b;
     }
 
+    /// Premultiplied, with `a` in place of its own.
+    fn times(c: Color, a: f32) V {
+        return V{ c.b, c.g, c.r, 1 } * all(a) * all(255);
+    }
+
     pub fn alpha(c: Color, a: f32) Color {
         return .{ .r = c.r, .g = c.g, .b = c.b, .a = c.a * a };
     }
@@ -46,6 +51,21 @@ pub const Rect = struct {
 };
 
 pub const Circle = struct { x: f32, y: f32, r: f32 };
+
+/// Blue, green, red, alpha, 0 to 255: the order of a pixel in memory.
+const V = @Vector(4, f32);
+
+fn all(x: f32) V {
+    return @splat(x);
+}
+
+/// A pixel that keeps this share of itself, with `add` on top. All four
+/// channels at once: a fade does this for every pixel of a panel.
+inline fn onto(px: u32, add: V, keep: f32) u32 {
+    const below: @Vector(4, u8) = @bitCast(px);
+    const sum = add + @as(V, @floatFromInt(below)) * all(keep) + all(0.5);
+    return @bitCast(@as(@Vector(4, u8), @intFromFloat(@min(sum, all(255)))));
+}
 
 pub const Canvas = struct {
     px: []u32,
@@ -74,26 +94,16 @@ pub const Canvas = struct {
     inline fn blend(self: *Canvas, i: usize, col: Color, cov: f32) void {
         const sa = col.a * cov * self.fade;
         if (sa <= 0.002) return;
-        const d = self.px[i];
-        const inv = 1 - sa;
-        const da: f32 = @floatFromInt(d >> 24);
-        const dr: f32 = @floatFromInt((d >> 16) & 0xff);
-        const dg: f32 = @floatFromInt((d >> 8) & 0xff);
-        const db: f32 = @floatFromInt(d & 0xff);
-        const oa = sa * 255 + da * inv;
-        const orr = col.r * sa * 255 + dr * inv;
-        const og = col.g * sa * 255 + dg * inv;
-        const ob = col.b * sa * 255 + db * inv;
-        self.px[i] = (@as(u32, @intFromFloat(@min(oa + 0.5, 255))) << 24) |
-            (@as(u32, @intFromFloat(@min(orr + 0.5, 255))) << 16) |
-            (@as(u32, @intFromFloat(@min(og + 0.5, 255))) << 8) |
-            @as(u32, @intFromFloat(@min(ob + 0.5, 255)));
+        self.px[i] = onto(self.px[i], col.times(sa), 1 - sa);
     }
 
     /// A box with its own radius per corner: top-left, top-right,
     /// bottom-right, bottom-left.
     pub fn roundRect(self: *Canvas, r: Rect, radii: [4]f32, col: Color) void {
         const s = self.span(r.x, r.y, r.x + r.w, r.y + r.h) orelse return;
+        const sa = col.a * self.fade;
+        if (sa <= 0.002) return;
+
         const hw = r.w * 0.5;
         const hh = r.h * 0.5;
         const cx = r.x + hw;
@@ -103,8 +113,8 @@ pub const Canvas = struct {
         const widest = @min(lim, @max(radii[0], radii[1], radii[2], radii[3])) + 1;
         const beside_corners = inside(r, widest, s);
         const beside_edges = inside(r, 1, s);
-        const solid = col.a * self.fade == 1;
         const full = col.pack();
+        const thin = col.times(sa);
 
         for (s[1]..s[3]) |y| {
             const py = @as(f32, @floatFromInt(y)) + 0.5 - cy;
@@ -115,9 +125,8 @@ pub const Canvas = struct {
             var x = s[0];
             while (x < s[2]) : (x += 1) {
                 if (x == inner[0] and inner[1] > x and @abs(py) <= hh - 1) {
-                    if (solid) {
-                        @memset(self.px[row + inner[0] .. row + inner[1]], full);
-                    } else for (inner[0]..inner[1]) |k| self.blend(row + k, col, 1);
+                    const middle = self.px[row + inner[0] .. row + inner[1]];
+                    if (sa == 1) @memset(middle, full) else for (middle) |*to| to.* = onto(to.*, thin, 1 - sa);
                     x = inner[1];
                     if (x >= s[2]) break;
                 }
@@ -184,14 +193,7 @@ pub const Canvas = struct {
     /// Source-over of a premultiplied pixel at `cov` coverage onto pixel `i`.
     inline fn over(self: *Canvas, i: usize, src: [4]f32, cov: f32) void {
         const k = cov * self.fade;
-        const inv = 1 - src[3] / 255 * k;
-        const d = self.px[i];
-        var out: u32 = 0;
-        inline for (0..4) |ch| {
-            const below: f32 = @floatFromInt((d >> (8 * ch)) & 0xff);
-            out |= @as(u32, @intFromFloat(@min(src[ch] * k + below * inv + 0.5, 255))) << (8 * ch);
-        }
-        self.px[i] = out;
+        self.px[i] = onto(self.px[i], @as(V, src) * all(k), 1 - src[3] / 255 * k);
     }
 
     /// A picture filling `r`, its overhang cut off evenly, with round corners.
