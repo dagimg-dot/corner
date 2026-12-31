@@ -5,7 +5,7 @@ const c = @import("platform").c;
 const loop = @import("platform").loop;
 
 extern fn jd_volume_start(fd: c_int) c_int;
-extern fn jd_volume_get(v: *f32, muted: *c_int, ready: *c_int) void;
+extern fn jd_volume_get(v: *f32, muted: *c_int, ready: *c_int, output: *u32) void;
 extern fn jd_volume_set(v: f32) void;
 extern fn jd_volume_toggle_mute() void;
 extern fn jd_volume_reconnect() void;
@@ -18,6 +18,8 @@ pub var state: struct {
     ready: bool = false,
     level: f32 = 0,
     muted: bool = false,
+    /// Which output that is the level of.
+    output: u32 = 0,
 } = .{};
 /// Called when it's different.
 pub var changed: *const fn () void = loop.nothing;
@@ -36,9 +38,10 @@ fn ready(fd: c_int) void {
     var v: f32 = 0;
     var m: c_int = 0;
     var r: c_int = 0;
-    jd_volume_get(&v, &m, &r);
-    if ((r != 0) == state.ready and (m != 0) == state.muted and @abs(v - state.level) <= 0.001) return;
-    state = .{ .ready = r != 0, .level = v, .muted = m != 0 };
+    var o: u32 = 0;
+    jd_volume_get(&v, &m, &r, &o);
+    if ((r != 0) == state.ready and (m != 0) == state.muted and o == state.output and @abs(v - state.level) <= 0.001) return;
+    state = .{ .ready = r != 0, .level = v, .muted = m != 0, .output = o };
     changed();
 }
 

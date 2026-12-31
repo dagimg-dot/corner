@@ -39,6 +39,8 @@ const What = enum { sound, light };
 
 var levels: std.EnumArray(What, ?Level) = .initFill(null);
 var what: What = .sound;
+/// The output that level is of.
+var output: ?u32 = null;
 
 pub fn start() !void {
     try loop.beforeSleep(tick);
@@ -47,6 +49,13 @@ pub fn start() !void {
 /// Shows the volume, when it's another than last time.
 pub fn sound() void {
     const v = volume.state;
+
+    // Another output has a level of its own, so nobody changed it. At login the
+    // headphones come first, and then the speakers take over.
+    const now = if (v.ready) v.output else null;
+    if (now != output) levels.set(.sound, null);
+    output = now;
+
     if (v.ready) told(.sound, .{ .percent = percent(v.level), .muted = v.muted });
 }
 
@@ -62,7 +71,7 @@ fn percent(level: f32) u8 {
 fn told(which: What, level: Level) void {
     const before = levels.get(which);
     levels.set(which, level);
-    if (before == null or std.meta.eql(before.?, level)) return; // the first is how it was at login
+    if (before == null or std.meta.eql(before.?, level)) return; // the first is how it was
 
     what = which;
     if (panels.showsLevels()) return;

@@ -14,6 +14,7 @@ static int notify_fd = -1;
 static int ready;
 static float volume;
 static int muted;
+static uint32_t output;
 static pa_cvolume cvol;
 static char sink[256];
 
@@ -28,6 +29,7 @@ static void on_sink(pa_context *c, const pa_sink_info *i, int eol, void *u) {
     cvol = i->volume;
     volume = (float)pa_cvolume_avg(&i->volume) / (float)PA_VOLUME_NORM;
     muted = i->mute;
+    output = i->index;
     notify();
 }
 
@@ -96,11 +98,12 @@ void jd_volume_reconnect(void) {
     pa_threaded_mainloop_unlock(ml);
 }
 
-void jd_volume_get(float *v, int *m, int *r) {
+void jd_volume_get(float *v, int *m, int *r, uint32_t *o) {
     pa_threaded_mainloop_lock(ml);
     *v = volume;
     *m = muted;
     *r = ready;
+    *o = output;
     pa_threaded_mainloop_unlock(ml);
 }
 
