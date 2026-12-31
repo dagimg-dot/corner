@@ -373,3 +373,43 @@ test "a panel that is left while it fades in fades out from there" {
     for ([_]f32{ 0, 0.3, 1 }) |v| try std.testing.expectApproxEqAbs(v, going(mixFor(v)), 0.001);
     try std.testing.expectEqual(@as(f32, 1), coming(1));
 }
+
+test "the bin closes the panel once the cards are in it, and new messages pop up again" {
+    const messages = @import("services").messages;
+    const text = @import("draw").text;
+    const Canvas = @import("draw").canvas.Canvas;
+    const gpa = std.testing.allocator;
+    text.fonts = try .init(std.heap.c_allocator);
+    messages.gone = @import("messages/cards.zig").forget;
+
+    const list = panelOf(.notes);
+    const s = &surfaces[front];
+    s.* = .{ .view = &view, .output = undefined, .proxy = undefined, .viewport = @ptrFromInt(8), .scale120 = 120 };
+    now = .{ .kind = .notes, .panel = list, .middle = 0, .screen = 0, .second = 0 };
+    defer now = null;
+    list.opened(.notes);
+    defer list.closed();
+    _ = try messages.tell(null, "Hello", "", false);
+
+    const w: usize = @intFromFloat(list.w);
+    const h: usize = @intFromFloat(list.most);
+    const px = try gpa.alloc(u32, w * h);
+    defer gpa.free(px);
+    @memset(px, 0);
+    var cv: Canvas = .init(px, w, h);
+    const p: Pen = .{ .cv = &cv, .s = 1, .on = s };
+
+    list.paint(p);
+    try std.testing.expect(messages.reading);
+    s.pointer = .{ list.w - 8, 12 };
+    s.button(false, true);
+    try std.testing.expectEqual(0, messages.list.items.len);
+    try std.testing.expect(!now.?.closing); // the card is still on its way
+
+    for (0..100) |_| {
+        list.paint(p);
+        _ = list.step(0.01);
+    }
+    try std.testing.expect(now.?.closing);
+    try std.testing.expect(!messages.reading);
+}

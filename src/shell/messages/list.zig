@@ -110,6 +110,8 @@ var gulp: Spring = .{ .x = 0, .target = 0, .pull = 900, .brake = 26 };
 const BIN: f32 = 12;
 /// Just opened: everything is where it belongs, without moving there.
 var fresh = true;
+/// The whole list was thrown away: the panel closes once the last card is in the bin.
+var clearing = false;
 var place: controls.Scroll = .{};
 
 fn opened(_: panels.Kind) void {
@@ -134,6 +136,7 @@ fn forget() void {
     lid.jump(0);
     gulp.jump(0);
     fresh = true;
+    clearing = false;
 }
 
 fn scroll(amount: f32) void {
@@ -277,7 +280,8 @@ fn layout(list: []const *Message, scale: f32) void {
     if (list.len > 0) {
         tall.target = y - GAP;
         empty.target = 0;
-    } else if (!flying() and lid.x < 0.25) {
+        clearing = false; // a new one came in the meantime: it stays open
+    } else if (!clearing and !flying() and lid.x < 0.25) {
         // Not before the last one is in and the lid is down.
         tall.target = EMPTY;
         empty.target = 1;
@@ -334,6 +338,8 @@ fn step(dt: f32) bool {
             _ = deck.orderedRemove(i);
         }
     }
+
+    if (clearing and deck.items.len == 0) panels.close();
     return moving;
 }
 
@@ -535,6 +541,7 @@ fn showLess(id: usize) void {
 
 fn clear(_: usize) void {
     throwAway(null);
+    clearing = true;
 }
 
 /// All messages in one stack with this one, or every message.
@@ -624,4 +631,25 @@ test "a cleared list flies into the bin, one after another, before it says it's 
     while (step(0.01)) sync(&.{}, 1);
     try std.testing.expectEqual(0, deck.items.len);
     try std.testing.expectEqual(EMPTY, tall.x);
+}
+
+test "a cleared list closes as it is, unless a new message comes" {
+    text.fonts = try .init(std.heap.c_allocator);
+    var a: Message = .{ .arena = undefined, .id = 1, .app = "Chat", .title = "Abel" };
+    var b: Message = .{ .arena = undefined, .id = 2, .app = "Mail", .title = "Invoice" };
+    defer for ([_]*Message{ &a, &b }) |m| cards.forget(m);
+    defer forget();
+
+    sync(&.{&a}, 1);
+    const all = tall.x;
+    deck.items[0].thrown = true;
+    clearing = true;
+    sync(&.{}, 1);
+    while (step(0.01)) sync(&.{}, 1);
+    try std.testing.expectEqual(0, deck.items.len);
+    try std.testing.expectEqual(all, tall.x); // it never says it's empty
+    try std.testing.expect(clearing);
+
+    sync(&.{&b}, 1);
+    try std.testing.expect(!clearing);
 }
