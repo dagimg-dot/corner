@@ -101,9 +101,8 @@ pub const Canvas = struct {
         const lim = @min(hw, hh);
 
         const widest = @min(lim, @max(radii[0], radii[1], radii[2], radii[3])) + 1;
-        const x0 = std.math.clamp(@ceil(r.x + widest), @as(f32, @floatFromInt(s[0])), @as(f32, @floatFromInt(s[2])));
-        const x1 = std.math.clamp(@floor(r.x + r.w - widest), x0, @as(f32, @floatFromInt(s[2])));
-        const inner = [2]usize{ @intFromFloat(x0), @intFromFloat(x1) };
+        const beside_corners = inside(r, widest, s);
+        const beside_edges = inside(r, 1, s);
         const solid = col.a * self.fade == 1;
         const full = col.pack();
 
@@ -112,6 +111,7 @@ pub const Canvas = struct {
             const row = y * self.w;
 
             // Away from the corners and edges a solid box needs no maths.
+            const inner = if (@abs(py) <= hh - widest) beside_edges else beside_corners;
             var x = s[0];
             while (x < s[2]) : (x += 1) {
                 if (x == inner[0] and inner[1] > x and @abs(py) <= hh - 1) {
@@ -127,6 +127,15 @@ pub const Canvas = struct {
                 if (cov > 0) self.blend(row + x, col, cov);
             }
         }
+    }
+
+    /// The columns of `s` that lie at least `by` inside the left and right of `r`.
+    fn inside(r: Rect, by: f32, s: [4]usize) [2]usize {
+        const from: f32 = @floatFromInt(s[0]);
+        const to: f32 = @floatFromInt(s[2]);
+        const x0 = std.math.clamp(@ceil(r.x + by), from, to);
+        const x1 = std.math.clamp(@floor(r.x + r.w - by), x0, to);
+        return .{ @intFromFloat(x0), @intFromFloat(x1) };
     }
 
     pub fn fillRect(self: *Canvas, r: Rect, rad: f32, col: Color) void {
@@ -322,6 +331,31 @@ test "a wide rounded box is solid inside, with its corners cut" {
     cv.fillRect(.{ .x = 1, .y = 1, .w = 38, .h = 10 }, 4, col);
     for (5..35) |x| for (1..11) |y| try std.testing.expectEqual(@as(u32, 0xff10131b), buf[y * 40 + x]);
     for ([_]usize{ 1 * 40 + 1, 1 * 40 + 38, 10 * 40 + 1, 0, 11 * 40 + 20 }) |i| try std.testing.expect(buf[i] >> 24 < 128);
+}
+
+test "the shortcuts in a box change no pixel" {
+    const w = 64;
+    const col = Color.hex(0x10131b);
+    const radii = [4]f32{ 9, 4.5, 0, 14 };
+    for ([_]f32{ 1, 0.5 }) |fade| for ([_]f32{ 0, 0.3, 5.5 }) |off| for ([_]f32{ 50, 20.4, 3 }) |wide| for ([_]f32{ 50, 20.7, 3 }) |high| {
+        var fast: [w * w]u32 = @splat(0x80402010);
+        var slow = fast;
+        var a: Canvas = .init(&fast, w, w);
+        var b: Canvas = .init(&slow, w, w);
+        a.fade = fade;
+        b.fade = fade;
+
+        const r: Rect = .{ .x = 2 + off, .y = 3 + off, .w = wide, .h = high };
+        a.roundRect(r, radii, col);
+        for (0..w) |y| for (0..w) |x| {
+            const px = @as(f32, @floatFromInt(x)) + 0.5 - r.x - r.w / 2;
+            const py = @as(f32, @floatFromInt(y)) + 0.5 - r.y - r.h / 2;
+            const rad = if (px < 0) (if (py < 0) radii[0] else radii[3]) else (if (py < 0) radii[1] else radii[2]);
+            b.blend(y * w + x, col, std.math.clamp(0.5 - sdBox(px, py, r.w / 2, r.h / 2, @min(rad, r.w / 2, r.h / 2)), 0, 1));
+        };
+        // The two add up a position in another order, which may round differently.
+        for (fast, slow) |f, s| for (std.mem.asBytes(&f), std.mem.asBytes(&s)) |i, j| try std.testing.expect(@max(i, j) - @min(i, j) <= 1);
+    };
 }
 
 test "a picture fills its box, and drawing stays inside the clip" {
