@@ -40,13 +40,7 @@ pub const Song = struct {
         try m.piece.create(base, &song_view, .{ .x = -W / 2, .y = BOTTOM + part.PANE_PAD - H, .w = W, .h = H });
         errdefer m.piece.destroy();
         m.* = .{ .piece = m.piece, .sheet = undefined };
-        m.sheet = try m.piece.pane(BOX, 8);
-
-        // Smoked, so that white words read on a bright wallpaper too.
-        const u = base.unit() * base.root.scale();
-        var cv = canvas.Canvas.init(m.sheet.px, m.sheet.w, m.sheet.h);
-        cv.roundRect(.{ .x = BOX.x * u, .y = BOX.y * u, .w = BOX.w * u, .h = BOX.h * u }, @splat(8 * u), canvas.Color.hex(0x05070d).alpha(0.42));
-
+        m.sheet = try m.piece.smoked(BOX, 8);
         m.piece.show();
         m.update();
         return m;

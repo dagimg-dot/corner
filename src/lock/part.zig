@@ -74,6 +74,15 @@ pub const Part = struct {
         glass.pane(&g, px, w, h, PANE_PAD * u, radius * u);
         return .{ .px = px, .w = w, .h = h, .x = x, .y = y };
     }
+
+    /// The same, smoked, so that white words read on a bright wallpaper too.
+    pub fn smoked(p: *const Part, r: canvas.Rect, radius: f32) !Pane {
+        const made = try p.pane(r, radius);
+        const u = p.base.unit() * p.base.root.scale();
+        var cv = canvas.Canvas.init(made.px, made.w, made.h);
+        cv.roundRect(.{ .x = PANE_PAD * u, .y = PANE_PAD * u, .w = r.w * u, .h = r.h * u }, @splat(radius * u), canvas.Color.hex(0x05070d).alpha(0.42));
+        return made;
+    }
 };
 
 /// Room for the shadow around a pane.
