@@ -1,0 +1,22 @@
+// The niri behind the login screen. Nothing can be started in it: no shortcuts,
+// no menus. setup.sh adds your screens, keyboard and pointer below.
+
+// HOME is where the shell leaves the wallpaper, the photo and the settings.
+// Whatever happens to the login screen, niri ends with it. Not by asking it to
+// quit: it wouldn't while it's locked, which it stays after a crash.
+spawn-sh-at-startup "HOME=/var/lib/corner-login /usr/local/lib/corner/corner login && touch \"$CORNER_LOGIN_DONE\"; kill $CORNER_LOGIN_NIRI"
+
+hotkey-overlay {
+    skip-at-startup
+}
+
+layout {
+    background-color "#000000"
+}
+
+xwayland-satellite {
+    off
+}
+
+binds {
+}

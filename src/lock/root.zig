@@ -4,6 +4,10 @@
 //!
 //! Every screen gets the wallpaper and the glass clock. The one with the
 //! keyboard also gets the password field and the music.
+//!
+//! `corner login` is the same screen before anyone is logged in, with a power
+//! button and no music. greetd starts it, in a niri with nothing else in it: see
+//! src/setup.
 const std = @import("std");
 const c = @import("platform").c;
 const wl = @import("platform").wl;
@@ -28,6 +32,7 @@ const glassclock = @import("glassclock.zig");
 const part = @import("part.zig");
 const login = @import("login.zig");
 const Song = @import("song.zig").Song;
+const power = @import("power.zig");
 const Fade = @import("fade.zig").Fade;
 const Surface = surface.Surface;
 const Pen = surface.Pen;
@@ -69,6 +74,7 @@ const Screen = struct {
 
     login: ?*login.Login = null,
     song: ?*Song = null,
+    power: ?*power.Power = null,
     fade: ?*Fade = null,
 
     fn create(output: *globals.Output) !void {
@@ -173,14 +179,17 @@ const Screen = struct {
     fn activate(s: *Screen) !void {
         if (s.login != null) return;
         s.login = try .create(&s.base);
+        if (auth.at_login) s.power = power.Power.create(&s.base) catch null;
         s.updateSong();
     }
 
     fn deactivate(s: *Screen) void {
         if (s.login) |l| l.destroy();
         if (s.song) |m| m.destroy();
+        if (s.power) |p| p.destroy();
         s.login = null;
         s.song = null;
+        s.power = null;
     }
 
     fn updateSong(s: *Screen) void {
@@ -197,7 +206,7 @@ const Screen = struct {
     fn flatten(s: *Screen) ?canvas.Picture {
         const under = part.onScreen(&s.base.root) orelse return null;
         var cv = canvas.Canvas.init(@constCast(under.px), under.w, under.h);
-        const parts = [_]?*part.Part{ if (s.letters != null) &s.clock else null, if (s.login) |l| &l.piece else null, if (s.song) |m| &m.piece else null };
+        const parts = [_]?*part.Part{ if (s.letters != null) &s.clock else null, if (s.login) |l| &l.piece else null, if (s.song) |m| &m.piece else null, if (s.power) |p| &p.piece else null };
         for (parts) |maybe| {
             const p = maybe orelse continue;
             const pic = part.onScreen(&p.on) orelse continue;
@@ -274,7 +283,21 @@ pub fn main(what: ?[]const u8) !void {
         // Not for the programs we start: they would hold it up too.
         if (holding >= 0) _ = c.fcntl(holding, c.F_SETFD, c.FD_CLOEXEC);
     }
+    try show();
+}
 
+/// `what` is what follows "login" on the command line.
+pub fn greet(what: ?[]const u8) !void {
+    auth.at_login = true;
+    if (what) |w| if (std.mem.eql(u8, w, "check-password")) std.process.exit(auth.main());
+
+    if (c.getenv("GREETD_SOCK") == null) return error.NotStartedByGreetd;
+    if (auth.user() == null) return error.NobodyToLogIn;
+    try show();
+}
+
+/// Until the password was right.
+fn show() !void {
     auth.guard(&login.password);
     state.load();
     _ = config.load(); // a mistake in it leaves what we had: nothing may stop the lock
@@ -302,15 +325,17 @@ pub fn main(what: ?[]const u8) !void {
     pics.changed = pictureCame;
     clock.changed = minuteTurned;
     mpris.changed = songChanged;
-    dbus.start() catch |err| log.warn("no session bus: {t}", .{err});
-    mpris.start();
+    if (!auth.at_login) {
+        dbus.start() catch |err| log.warn("no session bus: {t}", .{err});
+        mpris.start();
+    }
     while (!(opening and faded())) try loop.turn();
 }
 
 /// Runs before every sleep, for what has no call of its own.
 fn catchUp(ms: i64) i64 {
     if (opening) return loop.NEVER;
-    var wait: i64 = loop.NEVER;
+    var wait = power.tick(ms);
     for (screens.items) |s| {
         if (&s.base.root == surface.keyboard_on and active != s) {
             if (active) |old| old.deactivate();

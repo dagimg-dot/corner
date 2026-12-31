@@ -28,6 +28,7 @@ Everything on screen is drawn in Zig, without Qt or GTK.</p>
 | **Calendar** | Gregorian and Ethiopian, side by side. |
 | **Activity** | Every core, memory, network, disk, fans and power. |
 | **Lock screen** | A process of its own, so a crash leaves the screen locked. |
+| **Login screen** | The lock screen, with sleep, restart and shut down. Follows your wallpaper. Optional. |
 | **Looks** | Two themes, light and dark, your own colours, font and icons. |
 
 It also draws the wallpaper, the volume and brightness popup, and the power menu.
@@ -48,6 +49,26 @@ systemctl --user enable --now corner
 - **To build:** wayland, wayland-scanner, freetype2, libxkbcommon, libsystemd, libpulse, pam
 - **To run:** networkmanager, bluez-utils, upower, brightnessctl, pipewire, wireplumber, wlsunset, ffmpeg, librsvg, fontconfig, iproute2, iputils, qrencode, noto-fonts
 - **Lock clock:** SF Pro Display in `/usr/share/fonts/apple-fonts`
+- **Login screen:** greetd, only if you want it; the rest works without
+
+</details>
+
+<details>
+<summary>Use it as the login screen</summary>
+
+On Arch Linux and what's based on it. Install greetd, then run this and restart:
+
+```sh
+sudo ~/.local/bin/corner login setup
+```
+
+It takes the place of SDDM or whatever you have, which stays installed. After updating Corner, run it again: the login screen has its own copy.
+
+To go back, or if the screen ever stays black (press Ctrl+Alt+F2 and log in there):
+
+```sh
+sudo /usr/local/lib/corner/corner login undo
+```
 
 </details>
 
@@ -78,7 +99,8 @@ src/
 ├── services/   what goes on in the system; never draws
 ├── ui/         buttons, sliders, rows, cards
 ├── shell/      bar, panels, messages, popups, wallpaper
-└── lock/       the lock screen
+├── lock/       the lock screen and the login screen
+└── setup/      what makes Corner the login screen
 ```
 
 `build.zig` lists which folder may use which; anything else doesn't compile. `zig build test` runs the tests.

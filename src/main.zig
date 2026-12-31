@@ -2,6 +2,7 @@
 const std = @import("std");
 const shell = @import("shell");
 const lock = @import("lock");
+const setup = @import("setup.zig");
 
 const usage =
     \\corner                          runs the shell
@@ -10,10 +11,12 @@ const usage =
     \\corner wallpaper FILE [OUTPUT]  changes the wallpaper, everywhere or on one screen
     \\corner lock                     locks the screen
     \\corner sleep                    locks the screen, then puts the computer to sleep
+    \\corner login setup              makes this the login screen too, needs sudo and greetd
+    \\corner login undo               brings the old login screen back, needs sudo
     \\
 ;
 
-const Command = enum { open, music, wallpaper, lock, sleep };
+const Command = enum { open, music, wallpaper, lock, sleep, login };
 
 pub fn main(init: std.process.Init) !void {
     var args = init.minimal.args.iterate();
@@ -26,6 +29,11 @@ pub fn main(init: std.process.Init) !void {
         .wallpaper => shell.remote.askForWallpaper(args.next() orelse fail(), args.next() orelse "") catch std.process.exit(1),
         .lock => try lock.main(args.next()),
         .sleep => try lock.main("sleep"),
+        .login => {
+            const what = args.next();
+            if (std.meta.stringToEnum(setup.What, what orelse "")) |w| try setup.run(init.io, w);
+            lock.greet(what) catch |err| if (err == error.NotStartedByGreetd) setup.explain(init.io) else return err;
+        },
     }
 }
 

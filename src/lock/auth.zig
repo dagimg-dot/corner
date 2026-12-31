@@ -1,16 +1,20 @@
 //! Checks the password with PAM, in a process of its own: PAM takes seconds to
 //! say no, and the lock screen must not freeze meanwhile. The password comes in
 //! on stdin, the answer is the exit code, and what PAM wants to say (a locked
-//! account) goes to stdout.
+//! account) goes to stdout. At the login screen greetd does the checking.
 const std = @import("std");
 const c = @import("platform").c;
 const options = @import("options");
+const greetd = @import("greetd.zig");
 
 /// The rules sudo uses here, so failed tries count together.
 const SERVICE = "system-auth";
 
 /// The longest password, as PAM has it.
 pub const MAX = 512;
+
+/// This is the login screen: nobody is logged in yet.
+pub var at_login = false;
 
 const Handle = opaque {};
 const Message = extern struct { style: c_int, text: ?[*:0]const u8 };
@@ -53,14 +57,21 @@ pub fn guard(buf: []u8) void {
     }
 }
 
-/// Who is logged in.
+/// Who is logged in. At the login screen, who the screen is for: the owner of the
+/// home it was given. Only root could make that folder, so nobody else can choose.
 pub fn user() ?*const passwd {
-    return getpwuid(getuid());
+    if (!at_login) return getpwuid(getuid());
+
+    const linux = std.os.linux;
+    var about: linux.Statx = undefined;
+    const home = c.getenv("HOME") orelse return null;
+    if (linux.statx(linux.AT.FDCWD, home, 0, .BASIC_STATS, &about) != 0 or about.uid == 0) return null;
+    return getpwuid(about.uid);
 }
 
 var secret: [MAX + 1]u8 = @splat(0);
 
-/// `corner lock check-password`. 0 means it's right.
+/// `corner lock check-password`, or `corner login check-password`. 0 means it's right.
 pub fn main() u8 {
     defer std.crypto.secureZero(u8, &secret);
     guard(&secret);
@@ -75,7 +86,8 @@ pub fn main() u8 {
     if (len == 0) return 1;
 
     const me = user() orelse return 2;
-    return if (check(me.name)) 0 else 1;
+    const right = if (at_login) greetd.logIn(std.mem.span(me.name), secret[0..len]) else check(me.name);
+    return if (right) 0 else 1;
 }
 
 fn check(name: [*:0]const u8) bool {

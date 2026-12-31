@@ -8,6 +8,7 @@ const pics = @import("draw").pics;
 const surface = @import("draw").surface;
 const keyboard = @import("platform").keyboard;
 const job = @import("platform").job;
+const c = @import("platform").c;
 const auth = @import("auth.zig");
 const part = @import("part.zig");
 const Base = part.Base;
@@ -58,7 +59,7 @@ pub const Login = struct {
             var b: [160]u8 = undefined;
             const side: usize = @intFromFloat(@round(FACE * base.unit() * base.root.scale()));
             l.face = pics.get(&.{
-                std.fmt.bufPrint(&a, "{s}/.face", .{me.home}) catch "",
+                std.fmt.bufPrint(&a, "{s}/.face", .{c.getenv("HOME") orelse me.home}) catch "",
                 std.fmt.bufPrint(&b, "/usr/share/sddm/faces/{s}.face.icon", .{me.name}) catch "",
             }, side, side, .cover);
         }
@@ -185,7 +186,7 @@ fn submit() void {
     checking = true;
     const dots = count(password[0..typed]); // they stay until the answer
     // Our own program again, even if the file was replaced meanwhile.
-    const started = job.run(&.{ "/proc/self/exe", "lock", "check-password" }, password[0..typed], answered, 0);
+    const started = job.run(&.{ "/proc/self/exe", if (auth.at_login) "login" else "lock", "check-password" }, password[0..typed], answered, 0);
     wipe(0);
     if (started != null) typed = dots else complain("Couldn't check the password. Try again.");
     draw();
@@ -205,7 +206,8 @@ fn answered(_: usize, right: bool, said: []const u8) void {
     complain(line);
 }
 
-fn complain(line: []const u8) void {
+/// Says it below the field.
+pub fn complain(line: []const u8) void {
     trouble_len = utf8.whole(line, trouble.len);
     @memcpy(trouble[0..trouble_len], line[0..trouble_len]);
     draw();
