@@ -51,10 +51,8 @@ var fresh: Spring = .amount;
 var label: struct {
     of: ?*tray.Item = null,
     shown: Spring = .amount,
-    middle: Spring = glide,
-    wide: Spring = glide,
-
-    const glide: Spring = .{ .x = 0, .target = 0, .pull = 420, .brake = 41 };
+    middle: Spring = .place,
+    wide: Spring = .place,
 } = .{};
 var scrolling: controls.Scroll = .{};
 

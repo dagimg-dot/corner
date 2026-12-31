@@ -18,6 +18,9 @@ pub const Spring = struct {
     /// From 0 to 1 and back without bouncing, in about a third of a second.
     pub const amount: Spring = .{ .x = 0, .target = 0, .pull = 289, .brake = 34, .near = 0.002 };
 
+    /// For what follows the pointer from one place to the next, without bouncing.
+    pub const place: Spring = .{ .x = 0, .target = 0, .pull = 420, .brake = 41 };
+
     pub fn jump(s: *Spring, x: f32) void {
         s.x = x;
         s.target = x;

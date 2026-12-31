@@ -6,6 +6,7 @@ const job = @import("platform").job;
 const loop = @import("platform").loop;
 const canvas = @import("draw").canvas;
 const surface = @import("draw").surface;
+const Spring = @import("draw").spring.Spring;
 const login = @import("login.zig");
 const part = @import("part.zig");
 const Base = part.Base;
@@ -58,6 +59,8 @@ pub const Power = struct {
     wide: ?part.Pane = null,
     /// From round to wide, 0 to 1.
     open: f32 = 0,
+    /// Under the pointer. It glides from one name to the next.
+    light: struct { shown: Spring = .amount, middle: Spring = .place, wide: Spring = .place } = .{},
 
     const SIDE = 34;
     /// Between the glass and what's in it.
@@ -185,7 +188,12 @@ fn step(on: *Surface, dt: f32) bool {
     const p: *Power = @fieldParentPtr("piece", @as(*Part, @fieldParentPtr("on", on)));
     const to = goal();
     p.open = if (to > p.open) @min(p.open + dt / OPENING, to) else @max(p.open - dt / OPENING, to);
-    return p.open != to;
+
+    var moving = p.open != to;
+    for ([_]*Spring{ &p.light.shown, &p.light.middle, &p.light.wide }) |v| if (v.step(dt)) {
+        moving = true;
+    };
+    return moving;
 }
 
 fn goal() f32 {
@@ -197,6 +205,7 @@ fn paint(on: *Surface, view_pen: Pen) void {
     const wide = p.wide orelse return;
     const pen = part.layout(view_pen, &p.piece);
     const cy = Power.ROUND.y + Power.SIDE / 2;
+    p.light.shown.target = 0;
 
     pen.cv.fade = 1 - p.open;
     if (p.open < 1) p.round.draw(pen, 0);
@@ -207,8 +216,9 @@ fn paint(on: *Surface, view_pen: Pen) void {
     }
 
     pen.cv.fade = 1;
-    if (doing == null and part.hit(view_pen, &p.piece, Power.ROUND, .{ .click = toggle })) lit(pen, Power.ROUND);
+    if (doing == null and part.hit(view_pen, &p.piece, Power.ROUND, .{ .click = toggle })) pointAt(p, Power.ROUND);
     pen.icon(.power, 17, Power.ROUND.x + Power.SIDE / 2, cy, white);
+    paintLight(p, pen);
 }
 
 fn paintActions(p: *Power, view_pen: Pen, cy: f32) void {
@@ -231,15 +241,33 @@ fn paintActions(p: *Power, view_pen: Pen, cy: f32) void {
         if (!yes) continue;
         const r: canvas.Rect = .{ .x = x, .y = box.y, .w = a.w + (room - used) / n, .h = Power.SIDE };
         x += r.w;
-        if (goal() == 1 and part.hit(view_pen, &p.piece, r, .{ .click = act, .arg = i })) lit(pen, r);
+        if (goal() == 1 and part.hit(view_pen, &p.piece, r, .{ .click = act, .arg = i })) pointAt(p, r);
         pen.writeMid(.semibold, 13, r.x + r.w / 2, cy, a.name, white);
     }
 }
 
-/// Under the pointer.
-fn lit(pen: Pen, r: canvas.Rect) void {
+fn pointAt(p: *Power, r: canvas.Rect) void {
+    const l = &p.light;
+    l.middle.target = r.x + r.w / 2;
+    l.wide.target = r.w;
+    l.shown.target = 1;
+
+    // The first one appears in its place.
+    if (l.shown.x > 0) return;
+    l.middle.jump(l.middle.target);
+    l.wide.jump(l.wide.target);
+}
+
+/// White on white, so it can go over the names.
+fn paintLight(p: *Power, pen: Pen) void {
+    const l = &p.light;
     const in = 4;
-    pen.box(.{ .x = r.x + in / 2, .y = r.y + in, .w = r.w - in, .h = r.h - 2 * in }, (Power.SIDE - 2 * in) / 2, white.alpha(0.16));
+    const h = Power.SIDE - 2 * in;
+
+    // On a name it's gone as soon as the glass is.
+    pen.cv.fade = if (l.middle.x < Power.ROUND.x) @min(l.shown.x, p.open) else l.shown.x;
+    pen.box(.{ .x = l.middle.x - l.wide.x / 2 + in / 2, .y = Power.ROUND.y + in, .w = l.wide.x - in, .h = h }, h / 2, white.alpha(0.16));
+    pen.cv.fade = 1;
 }
 
 test "only what logind allows without a password" {
