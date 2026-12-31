@@ -341,6 +341,8 @@ fn step(dt: f32) bool {
 
 fn paint(p: Pen) void {
     const t = theme.now();
+    // On its way out nobody reads it: one that comes now has to pop up.
+    messages.reading = panels.shows(&panel);
     sync(messages.list.items, p.s);
     _ = p.write(.semibold, 16, 0, 12, "Notifications", t.on);
 
