@@ -87,7 +87,7 @@ fn step(dt: f32) bool {
     const plugging = plugs.step(dt);
     // Drawn once more when it ends, for the other words.
     const looked = looking;
-    looking = network.state.networks.len == 0 and network.looking() and logo.look(dt);
+    looking = network.looking() and logo.look(dt);
     return moving or drawing or scrolling or plugging or looking or looked;
 }
 
@@ -149,7 +149,10 @@ fn turnOn(_: usize) void {
 }
 
 fn paint(p: Pen, w: f32) void {
-    if (nothing()) return paintEmpty(p, w);
+    if (nothing()) {
+        paintRefresh(p, rows.HEADING - 12, w);
+        return paintEmpty(p, w);
+    }
     var buf: [80]u8 = undefined;
     const report = check.report(&check.seen, network.state.on, network.state.current() != null, &buf);
     paintPath(p.at(0, TOP), w, report);
@@ -169,6 +172,7 @@ fn paint(p: Pen, w: f32) void {
         const now = if (check.rate) |r| std.fmt.bufPrint(&buf, "{s} down, {s} up", .{ format.speed(&down, @floatFromInt(r[0])), format.speed(&up, @floatFromInt(r[1])) }) catch "" else "…";
         y = rows.fact(p, y, w, "Right now", now);
     }
+    paintRefresh(p, y + rows.HEADING - 12, w);
     y = rows.heading(p, y, "Networks");
     if (network.state.networks.len == 0) paintEmpty(p.at(0, y), w);
 
@@ -203,6 +207,31 @@ fn paint(p: Pen, w: f32) void {
             brought = bring.x;
         }
     }
+}
+
+/// At the end of the networks' heading, or in the corner when there is nothing
+/// else: looks around again. The mark is in its place meanwhile, unless the
+/// empty list already shows a large one.
+fn paintRefresh(p: Pen, cy: f32, w: f32) void {
+    if (!network.state.on) return;
+    const t = theme.now();
+    const right = w - PAD;
+
+    if (network.looking()) {
+        if (network.state.networks.len > 0) logo.draw(p, .looking, right - 14, cy - 7, 14, 0, t.on, t.primary, t.raised);
+        return;
+    }
+
+    const cx = p.iconTo(.restart, 16, right);
+    const box: surface.Rect = .{ .x = cx - 12, .y = cy - 12, .w = 24, .h = 24 };
+    const over = p.hit(box, .{ .click = lookAgain });
+    if (over) p.box(box, 5, t.hover);
+    p.icon(.restart, 16, cx, cy, if (over) t.on else t.muted);
+}
+
+fn lookAgain(_: usize) void {
+    network.rescan();
+    panels.draw();
 }
 
 /// This laptop, the router and the internet, with what each leg takes. When the
